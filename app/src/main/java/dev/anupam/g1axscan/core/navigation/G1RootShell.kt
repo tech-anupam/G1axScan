@@ -31,6 +31,7 @@ import dev.anupam.g1axscan.feature.office.DocEditorScreen
 import dev.anupam.g1axscan.feature.office.SheetEditorScreen
 import dev.anupam.g1axscan.feature.office.encodeDocFromPlainText
 import dev.anupam.g1axscan.feature.pdf.PdfToolsScreen
+import dev.anupam.g1axscan.feature.pdf.PdfViewerScreen
 import dev.anupam.g1axscan.feature.scan.ScanCaptureMode
 import dev.anupam.g1axscan.feature.scan.ScanScreen
 import dev.anupam.g1axscan.feature.scan.ScanViewerScreen
@@ -40,10 +41,11 @@ import java.io.File
 
 private sealed interface OverlayRoute {
     data class ScanViewer(val itemId: String) : OverlayRoute
+    data class PdfViewer(val itemId: String) : OverlayRoute
     data class NoteEditor(val itemId: String) : OverlayRoute
     data class DocEditor(val itemId: String) : OverlayRoute
     data class SheetEditor(val itemId: String) : OverlayRoute
-    data object PdfTools : OverlayRoute
+    data class PdfTools(val initialPdfFile: File? = null) : OverlayRoute
     data class AiStudy(val images: List<String>, val prompt: String) : OverlayRoute
 }
 
@@ -70,14 +72,7 @@ fun G1RootShell(
             ItemType.NOTE -> overlay = OverlayRoute.NoteEditor(item.id)
             ItemType.DOC -> overlay = OverlayRoute.DocEditor(item.id)
             ItemType.SHEET -> overlay = OverlayRoute.SheetEditor(item.id)
-            ItemType.PDF -> {
-                val f = File(item.filePath)
-                if (f.exists()) {
-                    container.fileStore.shareFile(f, "application/pdf")
-                } else {
-                    overlay = OverlayRoute.PdfTools
-                }
-            }
+            ItemType.PDF -> overlay = OverlayRoute.PdfViewer(item.id)
         }
     }
 
@@ -96,9 +91,9 @@ fun G1RootShell(
         }
     }
 
-    fun createAndOpenSheet(folderId: String?) {
+    fun createAndOpenSheet(title: String = "Untitled sheet", contentJson: String = "", folderId: String? = null) {
         scope.launch {
-            val item = container.repository.createSheet("Untitled sheet", "", folderId)
+            val item = container.repository.createSheet(title, contentJson, folderId)
             overlay = OverlayRoute.SheetEditor(item.id)
         }
     }
@@ -120,6 +115,15 @@ fun G1RootShell(
                     onSendTextToDoc = { t, b -> createAndOpenDoc(t, b, null) },
                     onSendImagesToAi = { imgs, prompt -> overlay = OverlayRoute.AiStudy(imgs, prompt) }
                 )
+                is OverlayRoute.PdfViewer -> PdfViewerScreen(
+                    itemId = activeOverlay.itemId,
+                    container = container,
+                    onBack = { overlay = null },
+                    onOpenTools = { pdfFile -> overlay = OverlayRoute.PdfTools(pdfFile) },
+                    onSendTextToNote = { t, b -> createAndOpenNote(t, b, null) },
+                    onSendTextToDoc = { t, b -> createAndOpenDoc(t, b, null) },
+                    onSendToAi = { p -> overlay = OverlayRoute.AiStudy(emptyList(), p) }
+                )
                 is OverlayRoute.NoteEditor -> NoteEditorScreen(
                     itemId = activeOverlay.itemId,
                     container = container,
@@ -139,9 +143,10 @@ fun G1RootShell(
                     onBack = { overlay = null },
                     onOpenAi = { p -> overlay = OverlayRoute.AiStudy(emptyList(), p) }
                 )
-                OverlayRoute.PdfTools -> PdfToolsScreen(
+                is OverlayRoute.PdfTools -> PdfToolsScreen(
                     container = container,
-                    onBack = { overlay = null }
+                    onBack = { overlay = null },
+                    initialPdfFile = activeOverlay.initialPdfFile
                 )
                 is OverlayRoute.AiStudy -> AiStudyScreen(
                     container = container,
@@ -153,7 +158,13 @@ fun G1RootShell(
                         currentTab = G1Destination.SETTINGS
                     },
                     onSaveAsNote = { t, b -> createAndOpenNote(t, b, null) },
-                    onSaveAsDoc = { t, b -> createAndOpenDoc(t, b, null) }
+                    onSaveAsDoc = { t, contentJson ->
+                        scope.launch {
+                            val item = container.repository.createDoc(t, contentJson, null)
+                            overlay = OverlayRoute.DocEditor(item.id)
+                        }
+                    },
+                    onSaveAsSheet = { t, json -> createAndOpenSheet(t, json, null) }
                 )
             }
         } else {
@@ -172,7 +183,7 @@ fun G1RootShell(
                                 scanTargetFolder = null
                                 currentTab = G1Destination.SCAN
                             },
-                            onOpenPdfTools = { overlay = OverlayRoute.PdfTools },
+                            onOpenPdfTools = { overlay = OverlayRoute.PdfTools() },
                             onOpenAi = { overlay = OverlayRoute.AiStudy(emptyList(), "") },
                             onOpenItem = { openWorkspaceItem(it) },
                             onOpenSettings = { currentTab = G1Destination.SETTINGS }
@@ -182,7 +193,7 @@ fun G1RootShell(
                             onOpenItem = { openWorkspaceItem(it) },
                             onCreateNote = { fId -> createAndOpenNote("New note", "", fId) },
                             onCreateDoc = { fId -> createAndOpenDoc("New doc", "", fId) },
-                            onCreateSheet = { fId -> createAndOpenSheet(fId) },
+                            onCreateSheet = { fId -> createAndOpenSheet(folderId = fId) },
                             onScanIntoFolder = { fId ->
                                 scanMode = ScanCaptureMode.SINGLE
                                 scanTargetFolder = fId
@@ -209,10 +220,10 @@ fun G1RootShell(
                                 scanTargetFolder = null
                                 currentTab = G1Destination.SCAN
                             },
-                            onOpenPdfTools = { overlay = OverlayRoute.PdfTools },
+                            onOpenPdfTools = { overlay = OverlayRoute.PdfTools() },
                             onOpenItem = { openWorkspaceItem(it) },
                             onCreateDoc = { createAndOpenDoc("New doc", "", null) },
-                            onCreateSheet = { createAndOpenSheet(null) },
+                            onCreateSheet = { createAndOpenSheet() },
                             onOpenAi = { overlay = OverlayRoute.AiStudy(emptyList(), "") }
                         )
                         G1Destination.SETTINGS -> SettingsScreen(

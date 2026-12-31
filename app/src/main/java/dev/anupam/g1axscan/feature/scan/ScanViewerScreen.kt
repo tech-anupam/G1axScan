@@ -9,11 +9,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,11 +85,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import dev.anupam.g1axscan.G1Container
@@ -103,7 +114,9 @@ import dev.anupam.g1axscan.core.designsystem.G1Spacing
 import dev.anupam.g1axscan.core.designsystem.G1Theme
 import dev.anupam.g1axscan.core.designsystem.G1Type
 import dev.anupam.g1axscan.core.engine.ImageEnhancer
+import dev.anupam.g1axscan.core.engine.OcrWord
 import dev.anupam.g1axscan.core.engine.ScanFilter
+import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -141,6 +154,10 @@ fun ScanViewerScreen(
     var applyToAll by remember { mutableStateOf(false) }
     var busyLabel by remember { mutableStateOf<String?>(null) }
     var ocrOutput by remember { mutableStateOf("") }
+    var lensMode by remember { mutableStateOf(false) }
+    var ocrWords by remember { mutableStateOf<List<OcrWord>>(emptyList()) }
+    val selectedWordIndices = remember { androidx.compose.runtime.mutableStateListOf<Int>() }
+    var imageBoxSize by remember { mutableStateOf(IntSize.Zero) }
     var previewBmp by remember { mutableStateOf<Bitmap?>(null) }
     var selectedFilter by remember { mutableStateOf(ScanFilter.ENHANCE) }
     var filterStrength by remember { mutableFloatStateOf(70f) }
@@ -176,6 +193,31 @@ fun ScanViewerScreen(
         previewBmp = withContext(Dispatchers.Default) {
             ImageEnhancer.decodeNormalized(path, 1600)
         }
+        selectedWordIndices.clear()
+        ocrWords = emptyList()
+    }
+
+    LaunchedEffect(lensMode, activePage?.processedPath) {
+        if (!lensMode) {
+            selectedWordIndices.clear()
+            return@LaunchedEffect
+        }
+        val target = activePage ?: return@LaunchedEffect
+        if (ocrWords.isNotEmpty()) return@LaunchedEffect
+        busyLabel = "DETECTING TEXT"
+        runCatching {
+            val includeHi = container.prefsStore.load().hindiOcrEnabled
+            container.ocrEngine.extractWithBoxes(target.processedPath, includeHi)
+        }.onSuccess { res ->
+            ocrWords = res.words
+            ocrOutput = res.fullText
+            if (res.words.isEmpty()) {
+                Toast.makeText(context, "No text found on this page", Toast.LENGTH_SHORT).show()
+            }
+        }.onFailure { err ->
+            Toast.makeText(context, err.message ?: "OCR failed", Toast.LENGTH_SHORT).show()
+        }
+        busyLabel = null
     }
 
     val addImageLauncher = rememberLauncherForActivityResult(
@@ -472,38 +514,71 @@ fun ScanViewerScreen(
         ModalBottomSheet(
             onDismissRequest = { showMoreSheet = false },
             containerColor = colors.cardPrimary,
-            contentColor = colors.onCardPrimary
+            contentColor = colors.onCardPrimary,
+            shape = RoundedCornerShape(topStart = G1Radius.cardLarge, topEnd = G1Radius.cardLarge)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = G1Spacing.screenMargin)
                     .padding(bottom = G1Spacing.xl),
-                verticalArrangement = Arrangement.spacedBy(G1Spacing.sm)
+                verticalArrangement = Arrangement.spacedBy(G1Spacing.md)
             ) {
                 Text("Page & doc tools", style = G1Type.displayCard, color = colors.onCardPrimary)
-                ExportRow(Icons.Rounded.Edit, "Rename scan") {
-                    showMoreSheet = false
-                    showRenameDialog = true
+                G1DottedDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    ToolGridCircle(Icons.Rounded.Edit, "Rename", Modifier.weight(1f)) {
+                        showMoreSheet = false
+                        showRenameDialog = true
+                    }
+                    ToolGridCircle(Icons.Rounded.Add, "Add pages", Modifier.weight(1f)) {
+                        showMoreSheet = false
+                        addImageLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                    ToolGridCircle(Icons.Rounded.TextFields, "Text Lens", Modifier.weight(1f)) {
+                        showMoreSheet = false
+                        lensMode = !lensMode
+                    }
                 }
-                ExportRow(Icons.Rounded.Draw, "Add signature & date") {
-                    showMoreSheet = false
-                    showSignature = true
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    ToolGridCircle(Icons.Rounded.Crop, "Crop", Modifier.weight(1f)) {
+                        showMoreSheet = false
+                        croppingPage = activePage
+                    }
+                    ToolGridCircle(Icons.Rounded.Draw, "Signature", Modifier.weight(1f)) {
+                        showMoreSheet = false
+                        showSignature = true
+                    }
+                    ToolGridCircle(Icons.Rounded.WaterDrop, "Watermark", Modifier.weight(1f)) {
+                        showMoreSheet = false
+                        showWatermark = true
+                    }
                 }
-                ExportRow(Icons.Rounded.WaterDrop, "Add custom watermark") {
-                    showMoreSheet = false
-                    showWatermark = true
-                }
-                ExportRow(Icons.Rounded.AutoAwesome, "Create AI study notes (up to 4 pages)") {
-                    showMoreSheet = false
-                    onSendImagesToAi(pages.take(4).map { it.processedPath }, pages.joinToString("\n") { it.ocrText })
-                }
-                ExportRow(Icons.Rounded.Delete, "Delete this scan", tint = AccentRed) {
-                    showMoreSheet = false
-                    val target = item ?: return@ExportRow
-                    scope.launch {
-                        container.repository.deleteItem(target)
-                        onBack()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    ToolGridCircle(Icons.Rounded.AutoAwesome, "AI Notes", Modifier.weight(1f)) {
+                        showMoreSheet = false
+                        onSendImagesToAi(pages.take(4).map { it.processedPath }, pages.joinToString("\n") { it.ocrText })
+                    }
+                    ToolGridCircle(Icons.Rounded.IosShare, "Export PDF", Modifier.weight(1f)) {
+                        showMoreSheet = false
+                        showExportSheet = true
+                    }
+                    ToolGridCircle(Icons.Rounded.Delete, "Delete", Modifier.weight(1f), tint = AccentRed) {
+                        showMoreSheet = false
+                        val target = item ?: return@ToolGridCircle
+                        scope.launch {
+                            container.repository.deleteItem(target)
+                            onBack()
+                        }
                     }
                 }
             }
@@ -689,7 +764,8 @@ fun ScanViewerScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(G1Spacing.md),
+                        .padding(G1Spacing.md)
+                        .onSizeChanged { imageBoxSize = it },
                     contentAlignment = Alignment.Center
                 ) {
                     val bmp = previewBmp
@@ -702,10 +778,76 @@ fun ScanViewerScreen(
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(G1Radius.md))
                         )
+                        if (lensMode && ocrWords.isNotEmpty() && imageBoxSize.width > 0 && imageBoxSize.height > 0) {
+                            val cw = imageBoxSize.width.toFloat()
+                            val ch = imageBoxSize.height.toFloat()
+                            val scale = min(cw / bmp.width, ch / bmp.height)
+                            val imgW = bmp.width * scale
+                            val imgH = bmp.height * scale
+                            val offX = (cw - imgW) / 2f
+                            val offY = (ch - imgH) / 2f
+
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .pointerInput(ocrWords, imgW, imgH, offX, offY) {
+                                        detectTapGestures { pos ->
+                                            val hitIdx = ocrWords.indexOfFirst { w ->
+                                                val l = offX + w.box.left * imgW
+                                                val t = offY + w.box.top * imgH
+                                                val r = offX + w.box.right * imgW
+                                                val b = offY + w.box.bottom * imgH
+                                                pos.x in (l - 10f)..(r + 10f) && pos.y in (t - 10f)..(b + 10f)
+                                            }
+                                            if (hitIdx >= 0) {
+                                                if (hitIdx in selectedWordIndices) selectedWordIndices.remove(hitIdx)
+                                                else selectedWordIndices.add(hitIdx)
+                                            }
+                                        }
+                                    }
+                                    .pointerInput(ocrWords, imgW, imgH, offX, offY) {
+                                        detectDragGestures { change, _ ->
+                                            change.consume()
+                                            val pos = change.position
+                                            val hitIdx = ocrWords.indexOfFirst { w ->
+                                                val l = offX + w.box.left * imgW
+                                                val t = offY + w.box.top * imgH
+                                                val r = offX + w.box.right * imgW
+                                                val b = offY + w.box.bottom * imgH
+                                                pos.x in (l - 14f)..(r + 14f) && pos.y in (t - 14f)..(b + 14f)
+                                            }
+                                            if (hitIdx >= 0 && hitIdx !in selectedWordIndices) {
+                                                selectedWordIndices.add(hitIdx)
+                                            }
+                                        }
+                                    }
+                            ) {
+                                ocrWords.forEachIndexed { idx, w ->
+                                    val l = offX + w.box.left * imgW
+                                    val t = offY + w.box.top * imgH
+                                    val rw = (w.box.right - w.box.left) * imgW
+                                    val rh = (w.box.bottom - w.box.top) * imgH
+                                    val isSel = idx in selectedWordIndices
+                                    drawRoundRect(
+                                        color = if (isSel) AccentRed.copy(alpha = 0.40f) else Color(0x45FFFFFF),
+                                        topLeft = Offset(l - 3f, t - 2f),
+                                        size = Size(rw + 6f, rh + 4f),
+                                        cornerRadius = CornerRadius(6f, 6f)
+                                    )
+                                    drawRoundRect(
+                                        color = if (isSel) AccentRed else Color(0x99FFFFFF),
+                                        topLeft = Offset(l - 3f, t - 2f),
+                                        size = Size(rw + 6f, rh + 4f),
+                                        cornerRadius = CornerRadius(6f, 6f),
+                                        style = Stroke(width = if (isSel) 2.5f else 1.2f)
+                                    )
+                                }
+                            }
+                        }
                     } else if (pages.isEmpty()) {
                         Text("No pages left", style = G1Type.body, color = colors.textMuted)
                     }
-                    if (pages.size > 1) {
+                    if (pages.size > 1 && !lensMode) {
                         Row(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
@@ -741,23 +883,85 @@ fun ScanViewerScreen(
                         }
                     }
                     if (activePage != null) {
-                        Surface(
+                        Row(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .clip(CircleShape)
-                                .clickable { compareOriginal = !compareOriginal },
-                            shape = CircleShape,
-                            color = if (compareOriginal) colors.cardInverted else colors.cardPrimary,
-                            contentColor = if (compareOriginal) colors.onCardInverted else colors.onCardPrimary,
+                                .padding(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Surface(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { lensMode = !lensMode },
+                                shape = CircleShape,
+                                color = if (lensMode) colors.cardInverted else colors.cardPrimary,
+                                contentColor = if (lensMode) colors.onCardInverted else colors.onCardPrimary,
+                                border = BorderStroke(1.dp, colors.hairlineOnPrimary)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Rounded.TextFields, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text(if (lensMode) "Lens on" else "Select text", style = G1Type.label)
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { compareOriginal = !compareOriginal },
+                                shape = CircleShape,
+                                color = if (compareOriginal) colors.cardInverted else colors.cardPrimary,
+                                contentColor = if (compareOriginal) colors.onCardInverted else colors.onCardPrimary,
+                                border = BorderStroke(1.dp, colors.hairlineOnPrimary)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Compare, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text(if (compareOriginal) "Original" else "Compare", style = G1Type.label)
+                                }
+                            }
+                        }
+                    }
+                    if (lensMode) {
+                        val selText = selectedWordIndices.sorted().mapNotNull { ocrWords.getOrNull(it)?.text }.joinToString(" ")
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 8.dp),
+                            shape = RoundedCornerShape(G1Radius.pill),
+                            color = colors.cardPrimary,
                             border = BorderStroke(1.dp, colors.hairlineOnPrimary)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                modifier = Modifier
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.Compare, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text(if (compareOriginal) "Original" else "Compare", style = G1Type.label)
+                                G1FilterChip("Copy (${selectedWordIndices.size})", selected = selText.isNotEmpty(), onClick = {
+                                    val copyText = if (selText.isNotEmpty()) selText else ocrOutput
+                                    if (copyText.isNotBlank()) {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("OCR", copyText))
+                                        Toast.makeText(context, "Copied text", Toast.LENGTH_SHORT).show()
+                                    }
+                                })
+                                G1FilterChip("All", selected = false, onClick = {
+                                    selectedWordIndices.clear()
+                                    ocrWords.indices.forEach { selectedWordIndices.add(it) }
+                                })
+                                G1FilterChip("Note", selected = false, onClick = {
+                                    val useText = selText.ifBlank { ocrOutput }
+                                    if (useText.isNotBlank()) onSendTextToNote(item?.title ?: "OCR Note", useText)
+                                })
+                                G1FilterChip("Clear", selected = false, onClick = { selectedWordIndices.clear() })
+                                G1FilterChip("Off", selected = false, onClick = { lensMode = false })
                             }
                         }
                     }
@@ -1036,6 +1240,44 @@ private fun PageGridTile(
                     .padding(6.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun ToolGridCircle(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    tint: Color? = null,
+    onClick: () -> Unit
+) {
+    val colors = G1Theme.colors
+    val fg = tint ?: colors.onCardPrimary
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Surface(
+            modifier = Modifier
+                .size(58.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onClick),
+            shape = CircleShape,
+            color = colors.cardSubtle,
+            border = BorderStroke(1.dp, colors.hairlineOnPrimary)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(24.dp))
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = label,
+            style = G1Type.label,
+            color = if (tint != null) fg else colors.onCardPrimaryMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

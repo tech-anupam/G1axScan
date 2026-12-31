@@ -2,6 +2,7 @@ package dev.anupam.g1axscan
 
 import android.app.Application
 import dev.anupam.g1axscan.core.crash.CrashHandler
+import dev.anupam.g1axscan.core.data.AiChatStore
 import dev.anupam.g1axscan.core.data.FileStore
 import dev.anupam.g1axscan.core.data.G1Database
 import dev.anupam.g1axscan.core.data.G1Repository
@@ -14,6 +15,7 @@ import dev.anupam.g1axscan.core.engine.PdfEngine
 class G1Container(app: Application) {
     val prefsStore = PrefsStore(app)
     val secretBox = KeystoreSecretBox(app)
+    val aiChatStore = AiChatStore(app)
     val database = G1Database.get(app)
     val fileStore = FileStore(app)
     val repository = G1Repository(database, fileStore)

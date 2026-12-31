@@ -127,17 +127,36 @@ fun FilesScreen(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
+            val rawName = container.fileStore.getDisplayName(uri)
             val file = container.fileStore.copyUriToImport(uri, "pdf")
             if (file == null) {
                 Toast.makeText(context, "Import failed", Toast.LENGTH_SHORT).show()
                 return@launch
             }
             if (file.extension.equals("pdf", ignoreCase = true)) {
+                val displayTitle = rawName?.substringBeforeLast('.')?.trim().takeUnless { it.isNullOrBlank() } ?: "Imported PDF"
                 val pages = container.pdfEngine.getPageCount(file)
-                container.repository.registerPdf(file.nameWithoutExtension, file, pages)
+                val item = container.repository.registerPdf(displayTitle, file, pages)
                 Toast.makeText(context, "PDF imported ($pages pages)", Toast.LENGTH_SHORT).show()
+                onOpenItem(item)
             } else {
-                Toast.makeText(context, "Saved ${file.name}", Toast.LENGTH_SHORT).show()
+                val filter = runCatching { ScanFilter.valueOf(container.prefsStore.load().defaultFilter) }
+                    .getOrDefault(ScanFilter.ENHANCE)
+                val out = container.fileStore.newScanFile("enh", "jpg")
+                val processed = runCatching { ImageEnhancer.applyFilterToFile(file.absolutePath, out, filter, 78, 0) }
+                    .getOrDefault(file)
+                val title = rawName?.substringBeforeLast('.')?.trim().takeUnless { it.isNullOrBlank() } ?: "Imported scan"
+                val page = ScanPageEntity(
+                    id = UUID.randomUUID().toString(),
+                    itemId = "",
+                    orderIndex = 0,
+                    originalPath = file.absolutePath,
+                    processedPath = processed.absolutePath,
+                    filterName = filter.name,
+                    filterStrength = 78
+                )
+                val item = container.repository.createScanItem(title, null, listOf(page))
+                onOpenItem(item)
             }
         }
     }

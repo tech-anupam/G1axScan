@@ -433,47 +433,131 @@ object ImageEnhancer {
     fun detectDocumentBounds(source: Bitmap): List<PointF> {
         val w = source.width
         val h = source.height
-        val step = max(2, min(w, h) / 140)
-        val cols = (w + step - 1) / step
-        val rows = (h + step - 1) / step
-        val rowBright = IntArray(rows)
-        val colBright = IntArray(cols)
-        val lumas = IntArray(rows * cols)
-        var idx = 0
-        for (ry in 0 until rows) {
-            val y = min(h - 1, ry * step)
-            for (cx in 0 until cols) {
-                val x = min(w - 1, cx * step)
-                lumas[idx++] = luma(source.getPixel(x, y))
+        val ds = max(2, min(w, h) / 140)
+        val cols = max(12, w / ds)
+        val rows = max(12, h / ds)
+        val lum = FloatArray(rows * cols)
+        for (y in 0 until rows) {
+            val sy = min(h - 1, y * ds)
+            val off = y * cols
+            for (x in 0 until cols) {
+                val sx = min(w - 1, x * ds)
+                lum[off + x] = luma(source.getPixel(sx, sy)).toFloat()
             }
         }
-        val sorted = lumas.copyOf().also { it.sort() }
+        val sorted = lum.copyOf().also { it.sort() }
         val p75 = sorted[(sorted.size * 0.72f).toInt().coerceIn(0, sorted.lastIndex)]
-        val threshold = max(85, (p75 * 0.62f).roundToInt()).coerceAtMost(175)
-        for (ry in 0 until rows) {
-            val off = ry * cols
-            for (cx in 0 until cols) {
-                if (lumas[off + cx] >= threshold) {
-                    rowBright[ry]++
-                    colBright[cx]++
+        val paperThresh = max(85f, p75 * 0.60f).coerceAtMost(180f)
+
+        val topPts = mutableListOf<PointF>()
+        val botPts = mutableListOf<PointF>()
+        val leftPts = mutableListOf<PointF>()
+        val rightPts = mutableListOf<PointF>()
+
+        val samples = 18
+        for (i in 2 until samples - 2) {
+            val frac = i.toFloat() / (samples - 1)
+            val x = (frac * (cols - 1)).roundToInt().coerceIn(0, cols - 1)
+            for (y in 0 until rows / 2) {
+                if (lum[y * cols + x] >= paperThresh) {
+                    topPts.add(PointF(x.toFloat() / cols, y.toFloat() / rows))
+                    break
+                }
+            }
+            for (y in rows - 1 downTo rows / 2) {
+                if (lum[y * cols + x] >= paperThresh) {
+                    botPts.add(PointF(x.toFloat() / cols, (y + 1).toFloat() / rows))
+                    break
+                }
+            }
+            val y = (frac * (rows - 1)).roundToInt().coerceIn(0, rows - 1)
+            for (x2 in 0 until cols / 2) {
+                if (lum[y * cols + x2] >= paperThresh) {
+                    leftPts.add(PointF(x2.toFloat() / cols, y.toFloat() / rows))
+                    break
+                }
+            }
+            for (x2 in cols - 1 downTo cols / 2) {
+                if (lum[y * cols + x2] >= paperThresh) {
+                    rightPts.add(PointF((x2 + 1).toFloat() / cols, y.toFloat() / rows))
+                    break
                 }
             }
         }
-        val minRowHits = (cols * 0.30f).toInt().coerceAtLeast(3)
-        val minColHits = (rows * 0.30f).toInt().coerceAtLeast(3)
-        val topIdx = rowBright.indexOfFirst { it >= minRowHits }
-        val botIdx = rowBright.indexOfLast { it >= minRowHits }
-        val leftIdx = colBright.indexOfFirst { it >= minColHits }
-        val rightIdx = colBright.indexOfLast { it >= minColHits }
-        if (topIdx < 0 || botIdx <= topIdx || leftIdx < 0 || rightIdx <= leftIdx) {
+        if (topPts.size < 5 || botPts.size < 5 || leftPts.size < 5 || rightPts.size < 5) {
             return fullQuad()
         }
-        val l = (leftIdx.toFloat() / cols).coerceIn(0f, 0.32f)
-        val t = (topIdx.toFloat() / rows).coerceIn(0f, 0.32f)
-        val r = ((rightIdx + 1).toFloat() / cols).coerceIn(0.68f, 1f)
-        val b = ((botIdx + 1).toFloat() / rows).coerceIn(0.68f, 1f)
-        if (r - l < 0.4f || b - t < 0.4f) return fullQuad()
-        return listOf(PointF(l, t), PointF(r, t), PointF(r, b), PointF(l, b))
+        val topLine = fitHorizontalLine(topPts, pickMin = true)
+        val botLine = fitHorizontalLine(botPts, pickMin = false)
+        val leftLine = fitVerticalLine(leftPts, pickMin = true)
+        val rightLine = fitVerticalLine(rightPts, pickMin = false)
+
+        val tl = intersect(topLine, leftLine)
+        val tr = intersect(topLine, rightLine)
+        val br = intersect(botLine, rightLine)
+        val bl = intersect(botLine, leftLine)
+
+        val quad = listOf(tl, tr, br, bl).map {
+            PointF(it.x.coerceIn(0f, 1f), it.y.coerceIn(0f, 1f))
+        }
+        val spanW = min(quad[1].x - quad[0].x, quad[2].x - quad[3].x)
+        val spanH = min(quad[3].y - quad[0].y, quad[2].y - quad[1].y)
+        if (spanW < 0.35f || spanH < 0.35f) return fullQuad()
+        return quad
+    }
+
+    private data class Line2D(val a: Float, val b: Float, val c: Float)
+
+    private fun fitHorizontalLine(pts: List<PointF>, pickMin: Boolean): Line2D {
+        val sortedY = pts.map { it.y }.sorted()
+        val medY = sortedY[sortedY.size / 2]
+        val inliers = pts.filter { abs(it.y - medY) < 0.08f }.ifEmpty { pts }
+        if (inliers.size < 2) {
+            val y = if (pickMin) inliers.minOf { it.y } else inliers.maxOf { it.y }
+            return Line2D(0f, 1f, -y)
+        }
+        val mx = inliers.map { it.x }.average().toFloat()
+        val my = inliers.map { it.y }.average().toFloat()
+        var num = 0f
+        var den = 0f
+        inliers.forEach { p ->
+            val dx = p.x - mx
+            num += dx * (p.y - my)
+            den += dx * dx
+        }
+        val m = if (den > 1e-5f) (num / den).coerceIn(-0.45f, 0.45f) else 0f
+        val b = my - m * mx
+        return Line2D(m, -1f, b)
+    }
+
+    private fun fitVerticalLine(pts: List<PointF>, pickMin: Boolean): Line2D {
+        val sortedX = pts.map { it.x }.sorted()
+        val medX = sortedX[sortedX.size / 2]
+        val inliers = pts.filter { abs(it.x - medX) < 0.08f }.ifEmpty { pts }
+        if (inliers.size < 2) {
+            val x = if (pickMin) inliers.minOf { it.x } else inliers.maxOf { it.x }
+            return Line2D(1f, 0f, -x)
+        }
+        val mx = inliers.map { it.x }.average().toFloat()
+        val my = inliers.map { it.y }.average().toFloat()
+        var num = 0f
+        var den = 0f
+        inliers.forEach { p ->
+            val dy = p.y - my
+            num += dy * (p.x - mx)
+            den += dy * dy
+        }
+        val m = if (den > 1e-5f) (num / den).coerceIn(-0.45f, 0.45f) else 0f
+        val b = mx - m * my
+        return Line2D(-1f, m, b)
+    }
+
+    private fun intersect(l1: Line2D, l2: Line2D): PointF {
+        val det = l1.a * l2.b - l2.a * l1.b
+        if (abs(det) < 1e-6f) return PointF(0f, 0f)
+        val x = (l1.b * l2.c - l2.b * l1.c) / det
+        val y = (l2.a * l1.c - l1.a * l2.c) / det
+        return PointF(x, y)
     }
 
     private fun fullQuad(): List<PointF> = listOf(

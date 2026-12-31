@@ -100,7 +100,8 @@ private data class PdfPageRow(
 @Composable
 fun PdfToolsScreen(
     container: G1Container,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    initialPdfFile: File? = null
 ) {
     val context = LocalContext.current
     val colors = G1Theme.colors
@@ -109,7 +110,7 @@ fun PdfToolsScreen(
     var mode by remember { mutableStateOf(PdfToolMode.COMPRESS) }
     var busyLabel by remember { mutableStateOf<String?>(null) }
 
-    var pickedPdf by remember { mutableStateOf<File?>(null) }
+    var pickedPdf by remember { mutableStateOf(initialPdfFile) }
     var compressionMode by remember { mutableStateOf(CompressionMode.BALANCED) }
     var compressionResult by remember { mutableStateOf<PdfCompressionResult?>(null) }
     var previewBmp by remember { mutableStateOf<Bitmap?>(null) }
@@ -120,6 +121,21 @@ fun PdfToolsScreen(
     val mergeFiles = remember { mutableStateListOf<File>() }
     val pageRows = remember { mutableStateListOf<PdfPageRow>() }
     var lastOutputFile by remember { mutableStateOf<File?>(null) }
+
+    LaunchedEffect(initialPdfFile) {
+        val f = initialPdfFile ?: return@LaunchedEffect
+        if (f.exists()) {
+            busyLabel = "LOADING PDF"
+            val count = container.pdfEngine.getPageCount(f)
+            previewBmp = container.pdfEngine.renderPage(f, 0, 1080)
+            pageRows.clear()
+            for (i in 0 until minOf(count, 40)) {
+                val t = container.pdfEngine.renderPage(f, i, 280)
+                pageRows.add(PdfPageRow(originalIndex = i, selected = true, thumb = t))
+            }
+            busyLabel = null
+        }
+    }
 
     val pickSinglePdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult

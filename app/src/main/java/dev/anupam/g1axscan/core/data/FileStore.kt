@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.InputStream
@@ -35,6 +36,14 @@ class FileStore(private val context: Context) {
     fun newExportFile(name: String, ext: String): File {
         val safe = name.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().ifEmpty { "G1axScan" }
         return File(exportsDir, "${safe}_${System.currentTimeMillis()}.$ext")
+    }
+
+    fun getDisplayName(uri: Uri): String? {
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull()
     }
 
     fun copyUriToImport(uri: Uri, fallbackExt: String = "bin"): File? {

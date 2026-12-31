@@ -83,8 +83,8 @@ fun SheetEditorScreen(
 
     var entity by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
     var title by remember { mutableStateOf("Untitled sheet") }
-    val colCount = 5
-    val rowCount = 12
+    var colCount by remember { mutableIntStateOf(5) }
+    var rowCount by remember { mutableIntStateOf(12) }
     val colWidths = remember { mutableStateListOf(108, 108, 108, 108, 108) }
     val cells = remember { mutableStateMapOf<Pair<Int, Int>, SheetCellData>() }
     var activeCol by remember { mutableIntStateOf(0) }
@@ -96,7 +96,14 @@ fun SheetEditorScreen(
         title = loaded?.title ?: "Untitled sheet"
         cells.clear()
         val parsed = decodeSheet(loaded?.contentJson.orEmpty())
-        parsed.first.forEachIndexed { idx, w -> if (idx < colWidths.size) colWidths[idx] = w }
+        val maxCol = parsed.second.keys.maxOfOrNull { it.first } ?: 4
+        val maxRow = parsed.second.keys.maxOfOrNull { it.second } ?: 11
+        colCount = maxOf(5, maxCol + 1).coerceAtMost(26)
+        rowCount = maxOf(12, maxRow + 1).coerceAtMost(200)
+        colWidths.clear()
+        for (c in 0 until colCount) {
+            colWidths.add(parsed.first.getOrNull(c) ?: 108)
+        }
         cells.putAll(parsed.second)
     }
 
