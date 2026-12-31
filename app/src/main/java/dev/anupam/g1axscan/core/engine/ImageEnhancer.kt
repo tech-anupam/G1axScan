@@ -136,25 +136,25 @@ object ImageEnhancer {
 
             ScanFilter.ENHANCE -> {
                 val paperBg = estimatePaperSurface(pixels, w, h)
-                val whiteStart = 0.80f - 0.10f * s
-                val whiteEnd = (whiteStart + 0.14f).coerceAtMost(0.99f)
-                val satBoost = 1.0f + 0.45f * s
-                val inkGain = 1.15f + 0.35f * s
+                val gamma = 1.45f + 2.4f * s
+                val whiteStart = 0.95f - 0.06f * s
+                val whiteEnd = (whiteStart + 0.05f).coerceAtMost(1.0f)
+                val satBoost = 1.0f + 0.85f * s
                 for (i in pixels.indices) {
                     val p = pixels[i]
-                    val bgVal = paperBg[i].coerceAtLeast(44f)
-                    val rN = (((p ushr 16) and 0xFF) / bgVal).coerceIn(0f, 1.10f)
-                    val gN = (((p ushr 8) and 0xFF) / bgVal).coerceIn(0f, 1.10f)
-                    val bN = ((p and 0xFF) / bgVal).coerceIn(0f, 1.10f)
-                    val lum = rN * 0.299f + gN * 0.587f + bN * 0.114f
+                    val bgVal = paperBg[i].coerceAtLeast(48f)
+                    val rN = (((p ushr 16) and 0xFF) / bgVal).coerceIn(0f, 1.06f)
+                    val gN = (((p ushr 8) and 0xFF) / bgVal).coerceIn(0f, 1.06f)
+                    val bN = ((p and 0xFF) / bgVal).coerceIn(0f, 1.06f)
+                    val lum = (rN * 0.299f + gN * 0.587f + bN * 0.114f).coerceIn(0f, 1f)
                     val maxC = max(rN, max(gN, bN))
                     val minC = min(rN, min(gN, bN))
                     val sat = if (maxC > 0.01f) (maxC - minC) / maxC else 0f
-                    val whiteBlend = if (sat < 0.14f) smoothstep(whiteStart, whiteEnd, lum) else 0f
-                    val centered = ((lum - 0.50f) * inkGain + 0.50f).coerceIn(0f, 1f)
-                    val curved = centered * centered * (3f - 2f * centered)
-                    val finalLum = curved * (1f - whiteBlend) + whiteBlend
-                    val localSat = if (sat > 0.10f) satBoost else 1f - 0.7f * whiteBlend
+                    val isInk = lum < whiteStart || sat >= 0.08f
+                    val whiteBlend = if (!isInk) smoothstep(whiteStart, whiteEnd, lum) else 0f
+                    val inkLum = if (lum < 0.96f) lum.pow(gamma) else lum
+                    val finalLum = (inkLum * (1f - whiteBlend) + whiteBlend).coerceIn(0f, 1f)
+                    val localSat = if (sat > 0.05f) satBoost else 1f - 0.65f * whiteBlend
                     val rM = ((rN - lum) * localSat + finalLum).coerceIn(0f, 1f)
                     val gM = ((gN - lum) * localSat + finalLum).coerceIn(0f, 1f)
                     val bM = ((bN - lum) * localSat + finalLum).coerceIn(0f, 1f)
@@ -164,7 +164,7 @@ object ImageEnhancer {
                         clampByte((bM * 255f).roundToInt())
                     )
                 }
-                applyNoHaloSharpen(out, w, h, 0.45f + 0.35f * s)
+                applyNoHaloSharpen(out, w, h, 0.50f + 0.45f * s)
             }
 
             ScanFilter.BW -> {
@@ -189,10 +189,10 @@ object ImageEnhancer {
                         ii2[cOff + x + 1] = ii2[pOff + x + 1] + rowSum2
                     }
                 }
-                val halfWin = max(12, min(w, h) / 48).coerceAtMost(42)
-                val k = 0.14 + 0.22 * s
+                val halfWin = max(10, min(w, h) / 48).coerceAtMost(38)
+                val k = 0.05 + 0.14 * s
                 val rRange = 128.0
-                val softBand = 10.0
+                val softBand = 7.0
                 for (y in 0 until h) {
                     val y0 = max(0, y - halfWin)
                     val y1 = min(h, y + halfWin + 1)
@@ -208,14 +208,18 @@ object ImageEnhancer {
                         val mean = sum / count
                         val variance = (sum2 / count) - mean * mean
                         val std = kotlin.math.sqrt(if (variance > 0.0) variance else 0.0)
-                        val thresh = mean * (1.0 + k * ((std / rRange) - 1.0))
                         val gVal = gray[rowOff + x].toDouble()
+                        if (std < 3.5 && gVal > mean - 6.0) {
+                            out[rowOff + x] = Color.rgb(255, 255, 255)
+                            continue
+                        }
+                        val thresh = mean * (1.0 + k * ((std / rRange) - 1.0))
                         val v = when {
                             gVal >= thresh + softBand -> 255
-                            gVal <= thresh - softBand -> 10
+                            gVal <= thresh - softBand -> 14
                             else -> {
                                 val t = (gVal - (thresh - softBand)) / (softBand * 2.0)
-                                clampByte((t * 245.0 + 10.0).roundToInt())
+                                clampByte((t * 241.0 + 14.0).roundToInt())
                             }
                         }
                         out[rowOff + x] = Color.rgb(v, v, v)

@@ -443,7 +443,7 @@ fun ScanScreen(
                                         } else rawFile
                                     } else rawFile
                                     val processed = container.fileStore.newScanFile("enh", "jpg")
-                                    ImageEnhancer.applyFilterToFile(srcFile.absolutePath, processed, docFilter, 76, 0)
+                                    ImageEnhancer.applyFilterToFile(srcFile.absolutePath, processed, docFilter, 48, 0)
                                     withContext(Dispatchers.Main) {
                                         batchDraft.add(
                                             ScanPageEntity(
@@ -453,7 +453,7 @@ fun ScanScreen(
                                                 originalPath = srcFile.absolutePath,
                                                 processedPath = processed.absolutePath,
                                                 filterName = docFilter.name,
-                                                filterStrength = 76
+                                                filterStrength = 48
                                             )
                                         )
                                         saveCurrentDraft()
@@ -555,7 +555,7 @@ fun ScanScreen(
                 container.appScope.launch {
                     val processed = container.fileStore.newScanFile("enh", "jpg")
                     runCatching {
-                        ImageEnhancer.applyFilterToFile(croppedFile.absolutePath, processed, docFilter, 76, rot)
+                        ImageEnhancer.applyFilterToFile(croppedFile.absolutePath, processed, docFilter, 48, rot)
                     }.onSuccess { out ->
                         val page = ScanPageEntity(
                             id = UUID.randomUUID().toString(),
@@ -564,7 +564,7 @@ fun ScanScreen(
                             originalPath = croppedFile.absolutePath,
                             processedPath = out.absolutePath,
                             filterName = docFilter.name,
-                            filterStrength = 76
+                            filterStrength = 48
                         )
                         container.scanDraftStore.clear()
                         val appendTarget = appendToItemId

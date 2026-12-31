@@ -178,7 +178,7 @@ fun ScanViewerScreen(
         val srcPath = activePage?.originalPath ?: return@LaunchedEffect
         val rot = activePage.rotationDeg
         val generated = withContext(Dispatchers.Default) {
-            val base = ImageEnhancer.decodeNormalized(srcPath, 140) ?: return@withContext emptyMap()
+            val base = ImageEnhancer.decodeNormalized(srcPath, 260) ?: return@withContext emptyMap()
             val tiny = if (rot % 360 == 0) base else {
                 val m = android.graphics.Matrix().apply { postRotate((rot % 360).toFloat()) }
                 Bitmap.createBitmap(base, 0, 0, base.width, base.height, m, true).also {
@@ -187,7 +187,7 @@ fun ScanViewerScreen(
             }
             val map = linkedMapOf<ScanFilter, Bitmap>()
             ScanFilter.entries.forEach { f ->
-                map[f] = ImageEnhancer.applyFilter(tiny, f, 76)
+                map[f] = ImageEnhancer.applyFilter(tiny, f, 48)
             }
             tiny.recycle()
             map

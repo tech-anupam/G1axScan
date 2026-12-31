@@ -83,7 +83,7 @@ fun CropScreen(
     val colors = G1Theme.colors
     val scope = rememberCoroutineScope()
     var rotation by remember { mutableIntStateOf(initialRotation) }
-    var fitA4 by remember { mutableStateOf(true) }
+    var fitA4 by remember { mutableStateOf(false) }
     var previewBmp by remember { mutableStateOf<Bitmap?>(null) }
     var detecting by remember { mutableStateOf(false) }
     var processing by remember { mutableStateOf(false) }
