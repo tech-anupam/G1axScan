@@ -1,9 +1,10 @@
 package dev.anupam.g1axscan.feature.scan
 
 enum class ScanCaptureMode(val label: String) {
-    DOCUMENT("Document"),
+    SINGLE("Single"),
+    BATCH("Batch"),
     ID_CARD("ID Card"),
-    QR("QR Code"),
+    QR("QR"),
     BOOK("Book")
 }
 

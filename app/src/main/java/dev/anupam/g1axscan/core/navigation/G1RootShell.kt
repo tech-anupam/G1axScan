@@ -56,7 +56,7 @@ fun G1RootShell(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var currentTab by remember { mutableStateOf(G1Destination.HOME) }
-    var scanMode by remember { mutableStateOf(ScanCaptureMode.DOCUMENT) }
+    var scanMode by remember { mutableStateOf(ScanCaptureMode.SINGLE) }
     var scanTargetFolder by remember { mutableStateOf<String?>(null) }
     var overlay by remember { mutableStateOf<OverlayRoute?>(null) }
 
@@ -184,7 +184,7 @@ fun G1RootShell(
                             onCreateDoc = { fId -> createAndOpenDoc("New doc", "", fId) },
                             onCreateSheet = { fId -> createAndOpenSheet(fId) },
                             onScanIntoFolder = { fId ->
-                                scanMode = ScanCaptureMode.DOCUMENT
+                                scanMode = ScanCaptureMode.SINGLE
                                 scanTargetFolder = fId
                                 currentTab = G1Destination.SCAN
                             }
@@ -193,6 +193,7 @@ fun G1RootShell(
                             container = container,
                             initialMode = scanMode,
                             targetFolderId = scanTargetFolder,
+                            onClose = { currentTab = G1Destination.HOME },
                             onScanCreated = { id ->
                                 overlay = OverlayRoute.ScanViewer(id)
                             },
@@ -204,7 +205,7 @@ fun G1RootShell(
                         G1Destination.FILES -> FilesScreen(
                             container = container,
                             onOpenScan = {
-                                scanMode = ScanCaptureMode.DOCUMENT
+                                scanMode = ScanCaptureMode.SINGLE
                                 scanTargetFolder = null
                                 currentTab = G1Destination.SCAN
                             },
@@ -222,16 +223,18 @@ fun G1RootShell(
                         )
                     }
                 }
-                G1FloatingDock(
-                    current = currentTab,
-                    onSelect = { target ->
-                        if (target == G1Destination.SCAN) {
-                            scanTargetFolder = null
-                        }
-                        currentTab = target
-                    },
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
+                if (currentTab != G1Destination.SCAN) {
+                    G1FloatingDock(
+                        current = currentTab,
+                        onSelect = { target ->
+                            if (target == G1Destination.SCAN) {
+                                scanTargetFolder = null
+                            }
+                            currentTab = target
+                        },
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
             }
         }
         }

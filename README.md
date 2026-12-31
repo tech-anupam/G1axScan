@@ -26,20 +26,29 @@ No watermarks. No sign-in. No ads. No forced cloud.
 
 ---
 
-## Screenshots
+## Dark Theme
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/home_dark.png" width="210" alt="Home Dark" /><br /><sub><b>Home (Dark)</b></sub></td>
-    <td align="center"><img src="docs/screenshots/home_light.png" width="210" alt="Home Light" /><br /><sub><b>Home (Light)</b></sub></td>
-    <td align="center"><img src="docs/screenshots/scan_preview.png" width="210" alt="Scan Viewfinder" /><br /><sub><b>Scanner Reticle</b></sub></td>
-    <td align="center"><img src="docs/screenshots/info_sheet.png" width="210" alt="Info and Links" /><br /><sub><b>Links & Privacy</b></sub></td>
+    <td align="center"><img src="docs/screenshots/home_dark.png" width="210" alt="Home Dark" /><br /><sub><b>Home</b></sub></td>
+    <td align="center"><img src="docs/screenshots/scan_preview.png" width="210" alt="Scanner Reticle" /><br /><sub><b>Scanner &amp; Reticle</b></sub></td>
+    <td align="center"><img src="docs/screenshots/notes_folders.png" width="210" alt="Notes Folders" /><br /><sub><b>Nested Folders</b></sub></td>
+    <td align="center"><img src="docs/screenshots/info_sheet.png" width="210" alt="Info and Links" /><br /><sub><b>Links &amp; Privacy</b></sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/notes_folders.png" width="210" alt="Notes Folders" /><br /><sub><b>Nested Folders</b></sub></td>
-    <td align="center"><img src="docs/screenshots/scan_permission.png" width="210" alt="Camera Permission" /><br /><sub><b>Permission Flow</b></sub></td>
-    <td align="center"><img src="docs/screenshots/settings_dark.png" width="210" alt="Settings Dark" /><br /><sub><b>Settings (Dark)</b></sub></td>
-    <td align="center"><img src="docs/screenshots/settings_light.png" width="210" alt="Settings Light" /><br /><sub><b>Settings (Light)</b></sub></td>
+    <td align="center"><img src="docs/screenshots/scan_permission.png" width="210" alt="Camera Permission" /><br /><sub><b>Camera Permission</b></sub></td>
+    <td align="center"><img src="docs/screenshots/settings_dark.png" width="210" alt="Settings Dark" /><br /><sub><b>Settings &amp; Toggles</b></sub></td>
+    <td align="center"><img src="docs/screenshots/settings_ai_dark.png" width="210" alt="AI BYOK Settings" /><br /><sub><b>AI Notes (BYOK)</b></sub></td>
+    <td align="center"></td>
+  </tr>
+</table>
+
+## Light Theme
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/home_light.png" width="210" alt="Home Light" /><br /><sub><b>Home</b></sub></td>
+    <td align="center"><img src="docs/screenshots/settings_light.png" width="210" alt="Settings Light" /><br /><sub><b>Settings &amp; Toggles</b></sub></td>
   </tr>
 </table>
 
@@ -53,13 +62,13 @@ Most scanner apps bury simple scanning behind login walls, coin systems, pop-ups
 
 | Area | Features |
 | --- | --- |
-| **Document Scanning** | Smart Scan auto edge detection and corner straightening, manual 4-corner + 4-edge perspective crop with animated corner snap, single and batch capture, undo last shot, rotate, and reorder pages |
-| **ID Card Mode** | Guided front and back capture merged cleanly onto one printable page (Side by side or Top / Bottom layout) |
-| **Book Mode** | Capture two facing pages at once and automatically split them down the center into two separate pages |
-| **QR & Barcode Scanner** | Live camera scanning with smooth corner reticle and sweep beam for website links, UPI payments, Wi-Fi, emails, phones, and plain text |
-| **Clean Image Filters** | Live page thumbnail previews for Original, Enhance (vivid ink on bright paper), Lighten, No Shadow, Grayscale, crisp B&W, and Invert, with intensity slider, Compare toggle, and Apply to all pages |
+| **Document Scanning** | Full-bleed camera with left/right mode bar (`Single`, `Batch`, `ID Card`, `QR`, `Book`), `All modes` sheet, Smart Scan auto edge detection, animated 4-corner + 4-edge perspective crop, quick `+` add pages from Recent/Files, and long-press multi-select |
+| **ID Card Mode** | Guided front and back capture cropped tightly to ISO `1.586:1` card ratio and composed cleanly on A4 (`Top / Bottom` or `Side by side`) in true color |
+| **Book Mode** | Horizontal spread cutout with center spine guide that splits facing pages automatically into two clean sequential pages |
+| **QR & Barcode Scanner** | Dimmed rounded-square cutout window with clipped sweeping laser beam for website links, UPI payments, Wi-Fi, emails, phones, text, plus gallery QR scan |
+| **Shadow Removal & Filters** | Illumination-flattened `Magic`, `No Shadow`, crisp `B&W`, `Lighten`, `Gray`, `Invert`, and `Original` with real per-filter thumbnails, intensity slider, Compare toggle, and Apply to all pages |
 | **Signature & Watermark** | Optional hand-drawn signature with date stamp and optional custom watermark for your own copies (never forced app branding) |
-| **Offline Text Reading (OCR)** | Extract English and Hindi (Devanagari) text directly on your phone with zero internet |
+| **Offline Text Reading (OCR)** | Runs illumination-flattened preprocessing before English and Hindi (Devanagari) ML Kit recognition for sharper detection with zero internet |
 | **PDF Tools** | Images to PDF, Merge PDFs, Split / Extract pages, Reorder pages, and Compress PDF (`Lossless`, `Balanced`, `Small`) while keeping text selectable, with before/after size and pinch-to-zoom preview |
 | **Folders & Notes** | Optional Subject > Chapter > Topic nested folders, search, pin, rename, move, and tags |
 | **Docs & Sheets** | Live preview editing with formatting, basic formulas (`SUM`, `AVG`, `MIN`, `MAX`, `COUNT`, `IF`), and real `.docx`, `.xlsx`, and `.pdf` exports |

@@ -9,8 +9,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +43,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Crop
@@ -124,6 +128,7 @@ fun ScanViewerScreen(
     val pages by container.repository.observePages(itemId).collectAsState(initial = emptyList())
     var selectedIdx by remember { mutableIntStateOf(0) }
     var gridMode by remember { mutableStateOf(false) }
+    val selectedPageIds = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     var showFilterDrawer by remember { mutableStateOf(false) }
     var showOcrSheet by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
@@ -571,6 +576,37 @@ fun ScanViewerScreen(
             }
 
             if (gridMode) {
+                if (selectedPageIds.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = G1Spacing.screenMargin, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Cancel selection",
+                                tint = colors.textPrimary,
+                                modifier = Modifier.size(22.dp).clickable { selectedPageIds.clear() }
+                            )
+                            Text("${selectedPageIds.size} selected", style = G1Type.title, color = colors.textPrimary)
+                        }
+                        G1PillButton(
+                            text = "Delete (${selectedPageIds.size})",
+                            inverted = true,
+                            onClick = {
+                                val remaining = pages.filter { it.id !in selectedPageIds }
+                                selectedPageIds.clear()
+                                scope.launch { container.repository.updateScanPages(itemId, remaining) }
+                            }
+                        )
+                    }
+                }
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
                     modifier = Modifier
@@ -581,13 +617,22 @@ fun ScanViewerScreen(
                     verticalArrangement = Arrangement.spacedBy(G1Spacing.gridGap)
                 ) {
                     itemsIndexed(pages, key = { _, p -> p.id }) { index, page ->
+                        val isPageSelected = page.id in selectedPageIds
                         PageGridTile(
                             page = page,
                             index = index,
                             total = pages.size,
+                            selected = isPageSelected,
                             onSelect = {
-                                selectedIdx = index
-                                gridMode = false
+                                if (selectedPageIds.isNotEmpty()) {
+                                    if (isPageSelected) selectedPageIds.remove(page.id) else selectedPageIds.add(page.id)
+                                } else {
+                                    selectedIdx = index
+                                    gridMode = false
+                                }
+                            },
+                            onLongSelect = {
+                                if (isPageSelected) selectedPageIds.remove(page.id) else selectedPageIds.add(page.id)
                             },
                             onMoveLeft = {
                                 if (index > 0) {
@@ -892,12 +937,15 @@ fun ScanViewerScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PageGridTile(
     page: ScanPageEntity,
     index: Int,
     total: Int,
+    selected: Boolean = false,
     onSelect: () -> Unit,
+    onLongSelect: () -> Unit = {},
     onMoveLeft: () -> Unit,
     onMoveRight: () -> Unit,
     onDelete: () -> Unit
@@ -910,9 +958,12 @@ private fun PageGridTile(
         }
     }
     G1BentoCard(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(8.dp),
-        onClick = onSelect
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(G1Radius.card))
+            .combinedClickable(onClick = onSelect, onLongClick = onLongSelect),
+        inverted = selected,
+        contentPadding = PaddingValues(8.dp)
     ) {
         Box(
             modifier = Modifier
@@ -927,6 +978,14 @@ private fun PageGridTile(
                     contentDescription = "Page ${index + 1}",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
+                )
+            }
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = "Selected",
+                    tint = AccentRed,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp)
                 )
             }
             Surface(

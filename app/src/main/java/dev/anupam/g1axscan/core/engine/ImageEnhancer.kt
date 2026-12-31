@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PointF
+import android.graphics.RectF
 import android.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,15 +16,16 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 enum class ScanFilter(val label: String) {
     ORIGINAL("Original"),
-    ENHANCE("Enhance"),
-    LIGHTEN("Lighten"),
+    ENHANCE("Magic"),
     NO_SHADOW("No Shadow"),
-    GRAYSCALE("Grayscale"),
     BW("B&W"),
+    LIGHTEN("Lighten"),
+    GRAYSCALE("Gray"),
     INVERT("Invert")
 }
 
@@ -79,6 +81,10 @@ object ImageEnhancer {
         destFile
     }
 
+    fun prepareForOcr(source: Bitmap): Bitmap {
+        return applyFilter(source, ScanFilter.GRAYSCALE, 85)
+    }
+
     fun applyFilter(source: Bitmap, filter: ScanFilter, strength: Int): Bitmap {
         if (filter == ScanFilter.ORIGINAL) {
             return source.copy(Bitmap.Config.ARGB_8888, true)
@@ -92,87 +98,108 @@ object ImageEnhancer {
 
         when (filter) {
             ScanFilter.ORIGINAL -> return source.copy(Bitmap.Config.ARGB_8888, true)
-            ScanFilter.GRAYSCALE -> {
-                val contrast = 1.0f + 0.55f * s
-                for (i in pixels.indices) {
-                    val p = pixels[i]
-                    val lum = luma(p)
-                    val v = clampByte(((lum - 128f) * contrast + 128f + 16f * s).roundToInt())
-                    out[i] = Color.rgb(v, v, v)
-                }
-            }
-            ScanFilter.LIGHTEN -> {
-                val lift = 1.0f + 0.45f * s
-                val whitePt = 255f - 48f * s
-                for (i in pixels.indices) {
-                    val p = pixels[i]
-                    val r = clampByte((((p ushr 16) and 0xFF) / whitePt * 255f * lift).roundToInt())
-                    val g = clampByte((((p ushr 8) and 0xFF) / whitePt * 255f * lift).roundToInt())
-                    val b = clampByte(((p and 0xFF) / whitePt * 255f * lift).roundToInt())
-                    out[i] = Color.rgb(r, g, b)
-                }
-            }
-            ScanFilter.ENHANCE -> {
-                val bg = estimateBackgroundLuma(pixels, w, h, radius = max(18, min(w, h) / 24))
-                val contrast = 1.0f + 0.72f * s
-                val gain = 0.85f * s
-                for (i in pixels.indices) {
-                    val p = pixels[i]
-                    val baseBg = bg[i].coerceAtLeast(38)
-                    val scale = ((252f / baseBg) * gain + (1f - gain)).coerceIn(0.75f, 3.6f)
-                    val r0 = ((p ushr 16) and 0xFF) * scale
-                    val g0 = ((p ushr 8) and 0xFF) * scale
-                    val b0 = (p and 0xFF) * scale
-                    val lum0 = (r0 * 0.299f + g0 * 0.587f + b0 * 0.114f)
-                    if (lum0 > 224f && abs(r0 - g0) < 22f && abs(g0 - b0) < 22f) {
-                        out[i] = Color.WHITE
-                    } else {
-                        val r = clampByte(((r0 - 128f) * contrast + 128f + 10f * s).roundToInt())
-                        val g = clampByte(((g0 - 128f) * contrast + 128f + 10f * s).roundToInt())
-                        val b = clampByte(((b0 - 128f) * contrast + 128f + 10f * s).roundToInt())
-                        out[i] = Color.rgb(r, g, b)
-                    }
-                }
-                val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                result.setPixels(out, 0, w, 0, 0, w, h)
-                return result
-            }
+
             ScanFilter.NO_SHADOW -> {
-                val bg = estimateBackgroundLuma(pixels, w, h, radius = max(16, min(w, h) / 22))
-                val mix = 0.35f + 0.65f * s
+                val paperBg = estimatePaperSurface(pixels, w, h)
+                val mix = 0.55f + 0.45f * s
                 for (i in pixels.indices) {
                     val p = pixels[i]
-                    val lumBg = bg[i].coerceAtLeast(24).toFloat()
-                    val ratio = ((250f / lumBg) * mix + (1f - mix)).coerceIn(0.5f, 4.0f)
+                    val bgVal = paperBg[i].coerceAtLeast(36f)
+                    val ratio = ((252f / bgVal) * mix + (1f - mix)).coerceIn(0.85f, 4.5f)
                     val r = clampByte((((p ushr 16) and 0xFF) * ratio).roundToInt())
                     val g = clampByte((((p ushr 8) and 0xFF) * ratio).roundToInt())
                     val b = clampByte(((p and 0xFF) * ratio).roundToInt())
                     out[i] = Color.rgb(r, g, b)
                 }
             }
-            ScanFilter.BW -> {
-                val bg = estimateBackgroundLuma(pixels, w, h, radius = max(16, min(w, h) / 26))
-                val delta = 14f + 22f * s
+
+            ScanFilter.ENHANCE -> {
+                val paperBg = estimatePaperSurface(pixels, w, h)
+                val whiteClip = 0.80f - 0.14f * s
+                val contrast = 1.25f + 0.55f * s
+                val satBoost = 1.0f + 0.35f * s
                 for (i in pixels.indices) {
-                    val lum = luma(pixels[i]).toFloat()
-                    val localBg = bg[i].toFloat()
-                    val diff = localBg - lum
+                    val p = pixels[i]
+                    val bgVal = paperBg[i].coerceAtLeast(36f)
+                    val rN = (((p ushr 16) and 0xFF) / bgVal).coerceIn(0f, 1.15f)
+                    val gN = (((p ushr 8) and 0xFF) / bgVal).coerceIn(0f, 1.15f)
+                    val bN = ((p and 0xFF) / bgVal).coerceIn(0f, 1.15f)
+                    val lum = rN * 0.299f + gN * 0.587f + bN * 0.114f
+                    val spread = max(rN, max(gN, bN)) - min(rN, min(gN, bN))
+                    if (lum >= whiteClip && spread < 0.14f) {
+                        out[i] = Color.WHITE
+                    } else {
+                        val mappedLum = ((lum - 0.52f) * contrast + 0.52f).coerceIn(0f, 1f)
+                        val rM = ((rN - lum) * satBoost + mappedLum).coerceIn(0f, 1f)
+                        val gM = ((gN - lum) * satBoost + mappedLum).coerceIn(0f, 1f)
+                        val bM = ((bN - lum) * satBoost + mappedLum).coerceIn(0f, 1f)
+                        val rf = if (rM > 0.88f && spread < 0.12f) 255 else clampByte((rM * 255f).roundToInt())
+                        val gf = if (gM > 0.88f && spread < 0.12f) 255 else clampByte((gM * 255f).roundToInt())
+                        val bf = if (bM > 0.88f && spread < 0.12f) 255 else clampByte((bM * 255f).roundToInt())
+                        out[i] = Color.rgb(rf, gf, bf)
+                    }
+                }
+            }
+
+            ScanFilter.BW -> {
+                val paperBg = estimatePaperSurface(pixels, w, h)
+                val whitePt = 0.84f - 0.10f * s
+                val blackPt = 0.42f + 0.16f * s
+                val span = (whitePt - blackPt).coerceAtLeast(0.10f)
+                for (i in pixels.indices) {
+                    val p = pixels[i]
+                    val bgVal = paperBg[i].coerceAtLeast(38f)
+                    val norm = luma(p).toFloat() / bgVal
                     val v = when {
-                        localBg < 55f -> 255
-                        diff > delta -> clampByte((255f - (diff - delta) * 7.5f).roundToInt())
-                        else -> 255
+                        norm >= whitePt -> 255
+                        norm <= blackPt -> 10
+                        else -> {
+                            val t = (norm - blackPt) / span
+                            clampByte((t * t * 245f + 10f).roundToInt())
+                        }
                     }
                     out[i] = Color.rgb(v, v, v)
                 }
             }
-            ScanFilter.INVERT -> {
-                val contrast = 1.0f + 0.35f * s
+
+            ScanFilter.GRAYSCALE -> {
+                val paperBg = estimatePaperSurface(pixels, w, h)
+                val whitePt = 0.88f - 0.08f * s
+                val blackPt = 0.20f + 0.12f * s
+                val span = (whitePt - blackPt).coerceAtLeast(0.15f)
                 for (i in pixels.indices) {
                     val p = pixels[i]
-                    val r = clampByte((255 - ((p ushr 16) and 0xFF)).let { ((it - 128f) * contrast + 128f).roundToInt() })
-                    val g = clampByte((255 - ((p ushr 8) and 0xFF)).let { ((it - 128f) * contrast + 128f).roundToInt() })
-                    val b = clampByte((255 - (p and 0xFF)).let { ((it - 128f) * contrast + 128f).roundToInt() })
+                    val bgVal = paperBg[i].coerceAtLeast(38f)
+                    val norm = luma(p).toFloat() / bgVal
+                    val t = ((norm - blackPt) / span).coerceIn(0f, 1f)
+                    val v = clampByte((t * 255f).roundToInt())
+                    out[i] = Color.rgb(v, v, v)
+                }
+            }
+
+            ScanFilter.LIGHTEN -> {
+                val paperBg = estimatePaperSurface(pixels, w, h)
+                val gamma = 0.85f - 0.30f * s
+                for (i in pixels.indices) {
+                    val p = pixels[i]
+                    val bgVal = paperBg[i].coerceAtLeast(48f)
+                    val boost = ((250f / bgVal) * 0.55f + 0.45f).coerceIn(1f, 2.8f)
+                    val r = clampByte(((((p ushr 16) and 0xFF) * boost / 255f).coerceIn(0f, 1f).pow(gamma) * 255f).roundToInt())
+                    val g = clampByte(((((p ushr 8) and 0xFF) * boost / 255f).coerceIn(0f, 1f).pow(gamma) * 255f).roundToInt())
+                    val b = clampByte((((p and 0xFF) * boost / 255f).coerceIn(0f, 1f).pow(gamma) * 255f).roundToInt())
                     out[i] = Color.rgb(r, g, b)
+                }
+            }
+
+            ScanFilter.INVERT -> {
+                val paperBg = estimatePaperSurface(pixels, w, h)
+                for (i in pixels.indices) {
+                    val p = pixels[i]
+                    val bgVal = paperBg[i].coerceAtLeast(40f)
+                    val norm = (luma(p).toFloat() / bgVal).coerceIn(0f, 1f)
+                    val inv = clampByte(((1f - norm) * 255f).roundToInt())
+                    val tint = if (inv > 190) 248 else if (inv < 45) 14 else inv
+                    out[i] = Color.rgb(tint, tint, tint)
                 }
             }
         }
@@ -212,6 +239,7 @@ object ImageEnhancer {
         val dst = floatArrayOf(0f, 0f, outW.toFloat(), 0f, outW.toFloat(), outH.toFloat(), 0f, outH.toFloat())
         val matrix = Matrix()
         val ok = matrix.setPolyToPoly(src, 0, dst, 0, 4)
+
         val warped = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(warped)
         canvas.drawColor(Color.WHITE)
@@ -219,8 +247,7 @@ object ImageEnhancer {
         if (ok) {
             canvas.drawBitmap(rotated, matrix, paint)
         } else {
-            val rect = android.graphics.RectF(0f, 0f, outW.toFloat(), outH.toFloat())
-            canvas.drawBitmap(rotated, null, rect, paint)
+            canvas.drawBitmap(rotated, null, RectF(0f, 0f, outW.toFloat(), outH.toFloat()), paint)
         }
         rotated.recycle()
         saveJpeg(warped, destFile, 94)
@@ -234,53 +261,94 @@ object ImageEnhancer {
         destFile: File,
         sideBySide: Boolean
     ): File = withContext(Dispatchers.Default) {
-        val front = decodeNormalized(frontPath, 1600) ?: throw IllegalStateException("Missing front image")
-        val back = decodeNormalized(backPath, 1600) ?: throw IllegalStateException("Missing back image")
+        val rawFront = decodeNormalized(frontPath, 2000) ?: throw IllegalStateException("Missing front image")
+        val rawBack = decodeNormalized(backPath, 2000) ?: throw IllegalStateException("Missing back image")
+        val front = centerCropToAspect(rawFront, 1.586f)
+        val back = centerCropToAspect(rawBack, 1.586f)
+        if (front != rawFront) rawFront.recycle()
+        if (back != rawBack) rawBack.recycle()
+
         val pageW = 1654
         val pageH = 2339
         val out = Bitmap.createBitmap(pageW, pageH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(Color.WHITE)
-        val margin = 96f
-        val gap = 64f
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(215, 215, 212)
+            color = Color.rgb(185, 185, 182)
             style = Paint.Style.STROKE
             strokeWidth = 3f
         }
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(90, 90, 88)
+            color = Color.rgb(70, 70, 68)
             textSize = 30f
             textAlign = Paint.Align.CENTER
         }
 
         if (sideBySide) {
-            val slotW = (pageW - margin * 2 - gap) / 2f
-            val slotH = slotW * 0.65f
-            val topY = (pageH - slotH) / 2f
-            drawCardFitted(canvas, front, margin, topY, slotW, slotH, paint, borderPaint)
-            canvas.drawText("FRONT", margin + slotW / 2f, topY + slotH + 46f, labelPaint)
-            drawCardFitted(canvas, back, margin + slotW + gap, topY, slotW, slotH, paint, borderPaint)
-            canvas.drawText("BACK", margin + slotW + gap + slotW / 2f, topY + slotH + 46f, labelPaint)
+            val margin = 72f
+            val gap = 48f
+            val cardW = (pageW - margin * 2 - gap) / 2f
+            val cardH = cardW / 1.586f
+            val topY = (pageH - cardH) / 2f
+            drawCardFill(canvas, front, margin, topY, cardW, cardH, paint, borderPaint)
+            canvas.drawText("FRONT", margin + cardW / 2f, topY + cardH + 46f, labelPaint)
+            drawCardFill(canvas, back, margin + cardW + gap, topY, cardW, cardH, paint, borderPaint)
+            canvas.drawText("BACK", margin + cardW + gap + cardW / 2f, topY + cardH + 46f, labelPaint)
         } else {
-            val slotW = (pageW - margin * 2) * 0.78f
-            val slotH = slotW * 0.63f
-            val leftX = (pageW - slotW) / 2f
-            val totalH = slotH * 2f + 160f
+            val cardW = 1040f
+            val cardH = cardW / 1.586f
+            val leftX = (pageW - cardW) / 2f
+            val totalH = cardH * 2f + 160f
             val startY = (pageH - totalH) / 2f
-            drawCardFitted(canvas, front, leftX, startY, slotW, slotH, paint, borderPaint)
-            canvas.drawText("FRONT", pageW / 2f, startY + slotH + 44f, labelPaint)
-            val secondY = startY + slotH + 110f
-            drawCardFitted(canvas, back, leftX, secondY, slotW, slotH, paint, borderPaint)
-            canvas.drawText("BACK", pageW / 2f, secondY + slotH + 44f, labelPaint)
+            drawCardFill(canvas, front, leftX, startY, cardW, cardH, paint, borderPaint)
+            canvas.drawText("FRONT", pageW / 2f, startY + cardH + 48f, labelPaint)
+            val secondY = startY + cardH + 112f
+            drawCardFill(canvas, back, leftX, secondY, cardW, cardH, paint, borderPaint)
+            canvas.drawText("BACK", pageW / 2f, secondY + cardH + 48f, labelPaint)
         }
 
         front.recycle()
         back.recycle()
-        saveJpeg(out, destFile, 94)
+        saveJpeg(out, destFile, 95)
         out.recycle()
         destFile
+    }
+
+    private fun centerCropToAspect(source: Bitmap, targetAspect: Float): Bitmap {
+        val w = source.width.toFloat()
+        val h = source.height.toFloat()
+        val curAspect = w / h
+        return if (curAspect > targetAspect) {
+            val cropW = (h * targetAspect).roundToInt().coerceIn(1, source.width)
+            val x = ((source.width - cropW) / 2).coerceAtLeast(0)
+            Bitmap.createBitmap(source, x, 0, cropW, source.height)
+        } else {
+            val cropH = (w / targetAspect).roundToInt().coerceIn(1, source.height)
+            val y = ((source.height - cropH) / 2).coerceAtLeast(0)
+            Bitmap.createBitmap(source, 0, y, source.width, cropH)
+        }
+    }
+
+    private fun drawCardFill(
+        canvas: Canvas,
+        bmp: Bitmap,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        paint: Paint,
+        borderPaint: Paint
+    ) {
+        val rect = RectF(x, y, x + w, y + h)
+        val clip = android.graphics.Path().apply {
+            addRoundRect(rect, 18f, 18f, android.graphics.Path.Direction.CW)
+        }
+        canvas.save()
+        canvas.clipPath(clip)
+        canvas.drawBitmap(bmp, null, rect, paint)
+        canvas.restore()
+        canvas.drawRoundRect(rect, 18f, 18f, borderPaint)
     }
 
     suspend fun splitBookSpread(
@@ -376,13 +444,12 @@ object ImageEnhancer {
             val y = min(h - 1, ry * step)
             for (cx in 0 until cols) {
                 val x = min(w - 1, cx * step)
-                val lum = luma(source.getPixel(x, y))
-                lumas[idx++] = lum
+                lumas[idx++] = luma(source.getPixel(x, y))
             }
         }
         val sorted = lumas.copyOf().also { it.sort() }
-        val median = sorted[(sorted.size * 0.50f).toInt().coerceIn(0, sorted.lastIndex)]
-        val threshold = max(110, (median * 0.78f).roundToInt()).coerceAtMost(190)
+        val p75 = sorted[(sorted.size * 0.72f).toInt().coerceIn(0, sorted.lastIndex)]
+        val threshold = max(85, (p75 * 0.62f).roundToInt()).coerceAtMost(175)
         for (ry in 0 until rows) {
             val off = ry * cols
             for (cx in 0 until cols) {
@@ -392,24 +459,24 @@ object ImageEnhancer {
                 }
             }
         }
-        val minRowHits = (cols * 0.35f).toInt().coerceAtLeast(3)
-        val minColHits = (rows * 0.35f).toInt().coerceAtLeast(3)
+        val minRowHits = (cols * 0.30f).toInt().coerceAtLeast(3)
+        val minColHits = (rows * 0.30f).toInt().coerceAtLeast(3)
         val topIdx = rowBright.indexOfFirst { it >= minRowHits }
         val botIdx = rowBright.indexOfLast { it >= minRowHits }
         val leftIdx = colBright.indexOfFirst { it >= minColHits }
         val rightIdx = colBright.indexOfLast { it >= minColHits }
         if (topIdx < 0 || botIdx <= topIdx || leftIdx < 0 || rightIdx <= leftIdx) {
-            return defaultQuad()
+            return fullQuad()
         }
-        val l = (leftIdx.toFloat() / cols).coerceIn(0f, 0.25f)
-        val t = (topIdx.toFloat() / rows).coerceIn(0f, 0.25f)
-        val r = ((rightIdx + 1).toFloat() / cols).coerceIn(0.75f, 1f)
-        val b = ((botIdx + 1).toFloat() / rows).coerceIn(0.75f, 1f)
-        if (r - l < 0.45f || b - t < 0.45f) return defaultQuad()
+        val l = (leftIdx.toFloat() / cols).coerceIn(0f, 0.32f)
+        val t = (topIdx.toFloat() / rows).coerceIn(0f, 0.32f)
+        val r = ((rightIdx + 1).toFloat() / cols).coerceIn(0.68f, 1f)
+        val b = ((botIdx + 1).toFloat() / rows).coerceIn(0.68f, 1f)
+        if (r - l < 0.4f || b - t < 0.4f) return fullQuad()
         return listOf(PointF(l, t), PointF(r, t), PointF(r, b), PointF(l, b))
     }
 
-    private fun defaultQuad(): List<PointF> = listOf(
+    private fun fullQuad(): List<PointF> = listOf(
         PointF(0f, 0f),
         PointF(1f, 0f),
         PointF(1f, 1f),
@@ -438,15 +505,15 @@ object ImageEnhancer {
         val drawH = bmp.height * scale
         val dx = x + (maxW - drawW) / 2f
         val dy = y + (maxH - drawH) / 2f
-        val rect = android.graphics.RectF(dx, dy, dx + drawW, dy + drawH)
+        val rect = RectF(dx, dy, dx + drawW, dy + drawH)
         canvas.drawBitmap(bmp, null, rect, paint)
         canvas.drawRoundRect(rect, 12f, 12f, borderPaint)
     }
 
-    private fun estimateBackgroundLuma(pixels: IntArray, w: Int, h: Int, radius: Int): IntArray {
-        val ds = max(1, min(w, h) / 180)
-        val sw = max(4, w / ds)
-        val sh = max(4, h / ds)
+    private fun estimatePaperSurface(pixels: IntArray, w: Int, h: Int): FloatArray {
+        val ds = max(1, min(w, h) / 140)
+        val sw = max(6, w / ds)
+        val sh = max(6, h / ds)
         val small = FloatArray(sw * sh)
         for (sy in 0 until sh) {
             val y = min(h - 1, sy * ds)
@@ -456,26 +523,54 @@ object ImageEnhancer {
                 small[sy * sw + sx] = luma(pixels[rowOff + x]).toFloat()
             }
         }
-        val r = max(2, radius / ds)
-        val horiz = FloatArray(sw * sh)
+        val dilR = max(2, min(sw, sh) / 26)
+        val dilH = FloatArray(sw * sh)
+        for (sy in 0 until sh) {
+            val off = sy * sw
+            for (sx in 0 until sw) {
+                var mx = 0f
+                val x0 = max(0, sx - dilR)
+                val x1 = min(sw - 1, sx + dilR)
+                for (kx in x0..x1) {
+                    val v = small[off + kx]
+                    if (v > mx) mx = v
+                }
+                dilH[off + sx] = mx
+            }
+        }
+        val dil = FloatArray(sw * sh)
+        for (sx in 0 until sw) {
+            for (sy in 0 until sh) {
+                var mx = 0f
+                val y0 = max(0, sy - dilR)
+                val y1 = min(sh - 1, sy + dilR)
+                for (ky in y0..y1) {
+                    val v = dilH[ky * sw + sx]
+                    if (v > mx) mx = v
+                }
+                dil[sy * sw + sx] = mx
+            }
+        }
+        val blurR = max(3, min(sw, sh) / 18)
+        val bH = FloatArray(sw * sh)
         for (sy in 0 until sh) {
             var sum = 0f
             var count = 0
             val off = sy * sw
-            for (kx in 0 until min(sw, r + 1)) {
-                sum += small[off + kx]
+            for (kx in 0 until min(sw, blurR + 1)) {
+                sum += dil[off + kx]
                 count++
             }
             for (sx in 0 until sw) {
-                horiz[off + sx] = sum / count
-                val add = sx + r + 1
+                bH[off + sx] = sum / count
+                val add = sx + blurR + 1
                 if (add < sw) {
-                    sum += small[off + add]
+                    sum += dil[off + add]
                     count++
                 }
-                val rem = sx - r
+                val rem = sx - blurR
                 if (rem >= 0) {
-                    sum -= small[off + rem]
+                    sum -= dil[off + rem]
                     count--
                 }
             }
@@ -484,32 +579,41 @@ object ImageEnhancer {
         for (sx in 0 until sw) {
             var sum = 0f
             var count = 0
-            for (ky in 0 until min(sh, r + 1)) {
-                sum += horiz[ky * sw + sx]
+            for (ky in 0 until min(sh, blurR + 1)) {
+                sum += bH[ky * sw + sx]
                 count++
             }
             for (sy in 0 until sh) {
-                smooth[sy * sw + sx] = sum / count
-                val add = sy + r + 1
+                smooth[sy * sw + sx] = (sum / count).coerceAtLeast(32f)
+                val add = sy + blurR + 1
                 if (add < sh) {
-                    sum += horiz[add * sw + sx]
+                    sum += bH[add * sw + sx]
                     count++
                 }
-                val rem = sy - r
+                val rem = sy - blurR
                 if (rem >= 0) {
-                    sum -= horiz[rem * sw + sx]
+                    sum -= bH[rem * sw + sx]
                     count--
                 }
             }
         }
-        val out = IntArray(w * h)
+        val out = FloatArray(w * h)
         for (y in 0 until h) {
-            val sy = min(sh - 1, y / ds)
+            val fy = (y.toFloat() / ds).coerceIn(0f, (sh - 1).toFloat())
+            val y0 = fy.toInt()
+            val y1 = min(sh - 1, y0 + 1)
+            val ty = fy - y0
             val rowOff = y * w
-            val sOff = sy * sw
+            val s0 = y0 * sw
+            val s1 = y1 * sw
             for (x in 0 until w) {
-                val sx = min(sw - 1, x / ds)
-                out[rowOff + x] = clampByte(smooth[sOff + sx].roundToInt())
+                val fx = (x.toFloat() / ds).coerceIn(0f, (sw - 1).toFloat())
+                val x0 = fx.toInt()
+                val x1 = min(sw - 1, x0 + 1)
+                val tx = fx - x0
+                val top = smooth[s0 + x0] + (smooth[s0 + x1] - smooth[s0 + x0]) * tx
+                val bot = smooth[s1 + x0] + (smooth[s1 + x1] - smooth[s1 + x0]) * tx
+                out[rowOff + x] = top + (bot - top) * ty
             }
         }
         return out

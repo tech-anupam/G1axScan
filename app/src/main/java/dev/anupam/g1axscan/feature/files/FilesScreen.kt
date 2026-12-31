@@ -2,6 +2,7 @@ package dev.anupam.g1axscan.feature.files
 
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,11 +18,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,10 +38,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import dev.anupam.g1axscan.G1Container
 import dev.anupam.g1axscan.core.data.ItemType
+import dev.anupam.g1axscan.core.data.ScanPageEntity
 import dev.anupam.g1axscan.core.data.WorkspaceItemEntity
+import dev.anupam.g1axscan.core.designsystem.AccentRed
 import dev.anupam.g1axscan.core.designsystem.G1BentoCard
 import dev.anupam.g1axscan.core.designsystem.G1DottedDivider
 import dev.anupam.g1axscan.core.designsystem.G1EmptyState
@@ -46,8 +54,14 @@ import dev.anupam.g1axscan.core.designsystem.G1SearchBar
 import dev.anupam.g1axscan.core.designsystem.G1Spacing
 import dev.anupam.g1axscan.core.designsystem.G1Theme
 import dev.anupam.g1axscan.core.designsystem.G1Type
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.mutableStateListOf
+import dev.anupam.g1axscan.core.engine.ImageEnhancer
+import dev.anupam.g1axscan.core.engine.ScanFilter
 import dev.anupam.g1axscan.feature.notes.WorkspaceItemRow
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 @Composable
 fun FilesScreen(
@@ -70,6 +84,43 @@ fun FilesScreen(
     var menuTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
     var moveTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
     var tagTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
+    var addPageTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
+    val selectedIds = remember { mutableStateListOf<String>() }
+
+    val addPagesLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(20)
+    ) { uris ->
+        val target = addPageTarget
+        addPageTarget = null
+        if (target == null || uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val existing = container.repository.getPages(target.id).toMutableList()
+            val filter = runCatching { ScanFilter.valueOf(container.prefsStore.load().defaultFilter) }
+                .getOrDefault(ScanFilter.ENHANCE)
+            uris.forEach { uri ->
+                val imp = container.fileStore.copyUriToImport(uri, "jpg") ?: return@forEach
+                val out = container.fileStore.newScanFile("enh", "jpg")
+                runCatching {
+                    ImageEnhancer.applyFilterToFile(imp.absolutePath, out, filter, 78, 0)
+                }.onSuccess { f ->
+                    existing.add(
+                        ScanPageEntity(
+                            id = UUID.randomUUID().toString(),
+                            itemId = target.id,
+                            orderIndex = existing.size,
+                            originalPath = imp.absolutePath,
+                            processedPath = f.absolutePath,
+                            filterName = filter.name,
+                            filterStrength = 78
+                        )
+                    )
+                }
+            }
+            container.repository.updateScanPages(target.id, existing)
+            Toast.makeText(context, "Added ${uris.size} page(s)", Toast.LENGTH_SHORT).show()
+            onOpenItem(target)
+        }
+    }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -226,10 +277,53 @@ fun FilesScreen(
                 )
             }
         } else {
+            if (selectedIds.isNotEmpty()) {
+                item {
+                    G1BentoCard(
+                        inverted = true,
+                        contentPadding = PaddingValues(horizontal = G1Spacing.md, vertical = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(G1Spacing.sm)) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = colors.onCardInverted, modifier = Modifier.size(22.dp).clickable { selectedIds.clear() })
+                                Text("${selectedIds.size} selected", style = G1Type.title, color = colors.onCardInverted)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(G1Spacing.md)) {
+                                Icon(Icons.Rounded.PushPin, contentDescription = "Pin", tint = colors.onCardInverted, modifier = Modifier.size(22.dp).clickable {
+                                    val targets = allItems.filter { it.id in selectedIds }
+                                    selectedIds.clear()
+                                    scope.launch { targets.forEach { container.repository.saveItem(it.copy(pinned = !it.pinned)) } }
+                                })
+                                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = AccentRed, modifier = Modifier.size(22.dp).clickable {
+                                    val targets = allItems.filter { it.id in selectedIds }
+                                    selectedIds.clear()
+                                    scope.launch { targets.forEach { container.repository.deleteItem(it) } }
+                                })
+                            }
+                        }
+                    }
+                }
+            }
             items(filtered, key = { it.id }) { item ->
+                val isSel = item.id in selectedIds
                 WorkspaceItemRow(
                     item = item,
-                    onClick = { onOpenItem(item) },
+                    onClick = {
+                        if (selectedIds.isNotEmpty()) {
+                            if (isSel) selectedIds.remove(item.id) else selectedIds.add(item.id)
+                        } else {
+                            onOpenItem(item)
+                        }
+                    },
+                    onLongClick = { if (isSel) selectedIds.remove(item.id) else selectedIds.add(item.id) },
+                    selected = isSel,
+                    onQuickAddPages = {
+                        addPageTarget = item
+                        addPagesLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
                     expanded = menuTarget?.id == item.id,
                     onOpenMenu = { menuTarget = item },
                     onDismissMenu = { menuTarget = null },

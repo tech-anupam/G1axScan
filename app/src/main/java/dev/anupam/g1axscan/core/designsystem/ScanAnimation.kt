@@ -1,6 +1,6 @@
 package dev.anupam.g1axscan.core.designsystem
 
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -12,11 +12,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -32,83 +39,158 @@ fun G1ScannerReticle(
         initialValue = 0.06f,
         targetValue = 0.94f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 1750, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "scanSweep"
     )
-    val pulse by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "scanPulse"
-    )
-
     Box(modifier = modifier) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val inset = (if (scanning) pulse else 0f).dp.toPx()
-            val left = inset
-            val top = inset
-            val right = w - inset
-            val bottom = h - inset
-            val corner = (minOf(w, h) * 0.16f).coerceIn(22.dp.toPx(), 44.dp.toPx())
+            val corner = (minOf(w, h) * 0.16f).coerceIn(22.dp.toPx(), 42.dp.toPx())
             val stroke = 3.5.dp.toPx()
 
             if (showGrid) {
-                val gridColor = bracketColor.copy(alpha = 0.22f)
-                val gridStroke = 1.dp.toPx()
+                val gridColor = bracketColor.copy(alpha = 0.24f)
                 for (i in 1..2) {
-                    val x = left + (right - left) * (i / 3f)
-                    val y = top + (bottom - top) * (i / 3f)
-                    drawLine(gridColor, Offset(x, top), Offset(x, bottom), gridStroke)
-                    drawLine(gridColor, Offset(left, y), Offset(right, y), gridStroke)
+                    val x = w * (i / 3f)
+                    val y = h * (i / 3f)
+                    drawLine(gridColor, Offset(x, 0f), Offset(x, h), 1.dp.toPx())
+                    drawLine(gridColor, Offset(0f, y), Offset(w, y), 1.dp.toPx())
                 }
             }
 
             if (scanning) {
-                val beamY = top + (bottom - top) * sweep
-                val trailHeight = (bottom - top) * 0.18f
+                val beamY = h * sweep
+                val trail = h * 0.18f
+                val topY = (beamY - trail).coerceAtLeast(0f)
                 drawRect(
                     brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            beamColor.copy(alpha = 0.22f),
-                            beamColor.copy(alpha = 0.04f)
-                        ),
-                        startY = beamY - trailHeight,
-                        endY = beamY + 4.dp.toPx()
+                        colors = listOf(Color.Transparent, beamColor.copy(alpha = 0.28f)),
+                        startY = topY,
+                        endY = beamY
                     ),
-                    topLeft = Offset(left + 4.dp.toPx(), (beamY - trailHeight).coerceAtLeast(top)),
-                    size = Size(
-                        (right - left - 8.dp.toPx()).coerceAtLeast(0f),
-                        (beamY - (beamY - trailHeight).coerceAtLeast(top)).coerceAtLeast(0f)
-                    )
+                    topLeft = Offset(6.dp.toPx(), topY),
+                    size = Size((w - 12.dp.toPx()).coerceAtLeast(0f), (beamY - topY).coerceAtLeast(0f))
                 )
                 drawLine(
                     color = beamColor,
-                    start = Offset(left + 8.dp.toPx(), beamY),
-                    end = Offset(right - 8.dp.toPx(), beamY),
+                    start = Offset(6.dp.toPx(), beamY),
+                    end = Offset(w - 6.dp.toPx(), beamY),
                     strokeWidth = 2.dp.toPx(),
                     cap = StrokeCap.Round
                 )
             }
 
-            drawLine(bracketColor, Offset(left, top + corner), Offset(left, top), stroke, StrokeCap.Round)
-            drawLine(bracketColor, Offset(left, top), Offset(left + corner, top), stroke, StrokeCap.Round)
-
-            drawLine(bracketColor, Offset(right - corner, top), Offset(right, top), stroke, StrokeCap.Round)
-            drawLine(bracketColor, Offset(right, top), Offset(right, top + corner), stroke, StrokeCap.Round)
-
-            drawLine(bracketColor, Offset(left, bottom - corner), Offset(left, bottom), stroke, StrokeCap.Round)
-            drawLine(bracketColor, Offset(left, bottom), Offset(left + corner, bottom), stroke, StrokeCap.Round)
-
-            drawLine(bracketColor, Offset(right - corner, bottom), Offset(right, bottom), stroke, StrokeCap.Round)
-            drawLine(bracketColor, Offset(right, bottom), Offset(right, bottom - corner), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(0f, corner), Offset(0f, 0f), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(0f, 0f), Offset(corner, 0f), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(w - corner, 0f), Offset(w, 0f), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(w, 0f), Offset(w, corner), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(0f, h - corner), Offset(0f, h), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(0f, h), Offset(corner, h), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(w - corner, h), Offset(w, h), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(w, h), Offset(w, h - corner), stroke, StrokeCap.Round)
         }
+    }
+}
+
+@Composable
+fun G1CutoutScannerOverlay(
+    modifier: Modifier = Modifier,
+    boxWidthFraction: Float = 0.72f,
+    boxAspect: Float = 1f,
+    cornerRadius: Dp = 22.dp,
+    showBeam: Boolean = true,
+    showSpineLine: Boolean = false,
+    showGrid: Boolean = false,
+    beamColor: Color = AccentRed
+) {
+    val transition = rememberInfiniteTransition(label = "cutoutSweep")
+    val sweep by transition.animateFloat(
+        initialValue = 0.04f,
+        targetValue = 0.96f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1650, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "cutoutBeam"
+    )
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val boxW = (w * boxWidthFraction).coerceAtLeast(180.dp.toPx())
+        val boxH = (boxW / boxAspect).coerceAtMost(h * 0.72f)
+        val left = (w - boxW) / 2f
+        val top = (h - boxH) / 2f
+        val right = left + boxW
+        val bottom = top + boxH
+        val cr = cornerRadius.toPx()
+
+        val dimPath = Path().apply {
+            fillType = PathFillType.EvenOdd
+            addRect(Rect(0f, 0f, w, h))
+            addRoundRect(RoundRect(left, top, right, bottom, CornerRadius(cr, cr)))
+        }
+        drawPath(dimPath, color = Color(0x9E000000))
+
+        val innerClip = Path().apply {
+            addRoundRect(RoundRect(left, top, right, bottom, CornerRadius(cr, cr)))
+        }
+        clipPath(innerClip) {
+            if (showGrid) {
+                val g = Color(0x44FFFFFF)
+                for (i in 1..2) {
+                    val gx = left + boxW * (i / 3f)
+                    val gy = top + boxH * (i / 3f)
+                    drawLine(g, Offset(gx, top), Offset(gx, bottom), 1.dp.toPx())
+                    drawLine(g, Offset(left, gy), Offset(right, gy), 1.dp.toPx())
+                }
+            }
+            if (showSpineLine) {
+                val cx = (left + right) / 2f
+                drawLine(Color(0xBBFFFFFF), Offset(cx, top), Offset(cx, bottom), 1.5.dp.toPx())
+            }
+            if (showBeam) {
+                val beamY = top + boxH * sweep
+                val trailH = boxH * 0.22f
+                val startY = (beamY - trailH).coerceAtLeast(top)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, beamColor.copy(alpha = 0.34f)),
+                        startY = startY,
+                        endY = beamY
+                    ),
+                    topLeft = Offset(left, startY),
+                    size = Size(boxW, (beamY - startY).coerceAtLeast(0f))
+                )
+                drawLine(
+                    color = beamColor,
+                    start = Offset(left + 10.dp.toPx(), beamY),
+                    end = Offset(right - 10.dp.toPx(), beamY),
+                    strokeWidth = 2.5.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+
+        val c = Color(0xFFF5F5F2)
+        val sw = 4.dp.toPx()
+        val arm = (minOf(boxW, boxH) * 0.14f).coerceIn(22.dp.toPx(), 42.dp.toPx())
+        drawLine(c, Offset(left, top + arm), Offset(left, top + cr), sw, StrokeCap.Round)
+        drawLine(c, Offset(left + cr, top), Offset(left + arm, top), sw, StrokeCap.Round)
+        drawArc(c, 180f, 90f, false, Offset(left, top), Size(cr * 2, cr * 2), style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = StrokeCap.Round))
+
+        drawLine(c, Offset(right - arm, top), Offset(right - cr, top), sw, StrokeCap.Round)
+        drawLine(c, Offset(right, top + cr), Offset(right, top + arm), sw, StrokeCap.Round)
+        drawArc(c, 270f, 90f, false, Offset(right - cr * 2, top), Size(cr * 2, cr * 2), style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = StrokeCap.Round))
+
+        drawLine(c, Offset(left, bottom - arm), Offset(left, bottom - cr), sw, StrokeCap.Round)
+        drawLine(c, Offset(left + cr, bottom), Offset(left + arm, bottom), sw, StrokeCap.Round)
+        drawArc(c, 90f, 90f, false, Offset(left, bottom - cr * 2), Size(cr * 2, cr * 2), style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = StrokeCap.Round))
+
+        drawLine(c, Offset(right - arm, bottom), Offset(right - cr, bottom), sw, StrokeCap.Round)
+        drawLine(c, Offset(right, bottom - cr), Offset(right, bottom - arm), sw, StrokeCap.Round)
+        drawArc(c, 0f, 90f, false, Offset(right - cr * 2, bottom - cr * 2), Size(cr * 2, cr * 2), style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = StrokeCap.Round))
     }
 }

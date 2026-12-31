@@ -23,27 +23,29 @@ class OcrEngine {
         imagePath: String,
         includeHindi: Boolean
     ): String = withContext(Dispatchers.Default) {
-        val bitmap = ImageEnhancer.decodeNormalized(imagePath, 2000)
+        val raw = ImageEnhancer.decodeNormalized(imagePath, 2200)
             ?: throw IllegalStateException("Cannot load page for OCR")
+        val clean = ImageEnhancer.prepareForOcr(raw)
         try {
-            val latin = recognize(bitmap, useHindi = false).trim()
+            val latin = recognize(clean, useHindi = false).trim()
             if (!includeHindi) return@withContext latin
-            val devanagari = runCatching { recognize(bitmap, useHindi = true).trim() }.getOrDefault("")
-            val hasDevanagariChars = devanagari.any { it in '\u0900'..'\u097F' }
+            val devanagari = runCatching { recognize(clean, useHindi = true).trim() }.getOrDefault("")
+            val hasHindi = devanagari.any { it in '\u0900'..'\u097F' }
             when {
-                hasDevanagariChars && latin.isNotEmpty() && devanagari != latin -> {
-                    val latinLines = latin.lines().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-                    val hindiOnly = devanagari.lines()
+                hasHindi && latin.isNotEmpty() && devanagari != latin -> {
+                    val latinSet = latin.lines().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                    val hindiLines = devanagari.lines()
                         .map { it.trim() }
-                        .filter { line -> line.isNotEmpty() && (line.any { it in '\u0900'..'\u097F' } || line !in latinLines) }
-                    if (hindiOnly.isEmpty()) latin else (latin + "\n\n" + hindiOnly.joinToString("\n"))
+                        .filter { line -> line.isNotEmpty() && (line.any { it in '\u0900'..'\u097F' } || line !in latinSet) }
+                    if (hindiLines.isEmpty()) latin else (latin + "\n\n" + hindiLines.joinToString("\n"))
                 }
-                hasDevanagariChars -> devanagari
+                hasHindi -> devanagari
                 latin.isNotEmpty() -> latin
                 else -> devanagari
             }
         } finally {
-            bitmap.recycle()
+            clean.recycle()
+            raw.recycle()
         }
     }
 

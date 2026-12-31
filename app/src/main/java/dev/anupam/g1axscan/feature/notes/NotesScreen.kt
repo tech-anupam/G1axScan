@@ -1,8 +1,13 @@
 package dev.anupam.g1axscan.feature.notes
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,9 +22,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EditNote
@@ -35,6 +43,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -64,7 +75,10 @@ import dev.anupam.g1axscan.core.designsystem.G1Spacing
 import dev.anupam.g1axscan.core.designsystem.G1StatusDot
 import dev.anupam.g1axscan.core.designsystem.G1Theme
 import dev.anupam.g1axscan.core.designsystem.G1Type
+import dev.anupam.g1axscan.core.engine.ImageEnhancer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun NotesScreen(
@@ -480,6 +494,7 @@ fun NotesScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WorkspaceItemRow(
     item: WorkspaceItemEntity,
@@ -490,9 +505,20 @@ fun WorkspaceItemRow(
     onTogglePin: () -> Unit,
     onMove: () -> Unit,
     onTags: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onQuickAddPages: (() -> Unit)? = null
 ) {
     val colors = G1Theme.colors
+    var thumb by remember(item.filePath) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(item.filePath, item.type) {
+        if (item.itemType == ItemType.SCAN && item.filePath.isNotBlank()) {
+            thumb = withContext(Dispatchers.Default) {
+                ImageEnhancer.decodeNormalized(item.filePath, 160)
+            }
+        }
+    }
     val icon = when (item.itemType) {
         ItemType.SCAN -> Icons.Rounded.QrCodeScanner
         ItemType.NOTE -> Icons.Rounded.EditNote
@@ -501,25 +527,43 @@ fun WorkspaceItemRow(
         ItemType.PDF -> Icons.Rounded.PictureAsPdf
     }
     G1BentoCard(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = G1Spacing.md, vertical = 12.dp),
-        onClick = onClick
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(G1Radius.card))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            ),
+        inverted = selected,
+        contentPadding = PaddingValues(horizontal = G1Spacing.md, vertical = 12.dp)
     ) {
+        val fg = if (selected) colors.onCardInverted else colors.onCardPrimary
+        val fgMuted = if (selected) colors.onCardInvertedMuted else colors.onCardPrimaryMuted
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
                 shape = RoundedCornerShape(G1Radius.sm),
-                color = colors.cardSubtle,
-                modifier = Modifier.size(44.dp)
+                color = if (selected) colors.onCardInverted.copy(alpha = 0.14f) else colors.cardSubtle,
+                modifier = Modifier.size(width = 44.dp, height = 52.dp)
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = item.itemType.label,
-                    tint = colors.onCardPrimary,
-                    modifier = Modifier.padding(10.dp)
-                )
+                val bmp = thumb
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = item.itemType.label,
+                        tint = fg,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(G1Spacing.md))
             Column(modifier = Modifier.weight(1f)) {
@@ -531,7 +575,7 @@ fun WorkspaceItemRow(
                     Text(
                         text = item.title,
                         style = G1Type.title,
-                        color = colors.onCardPrimary,
+                        color = fg,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -541,36 +585,75 @@ fun WorkspaceItemRow(
                     if (item.pageCount > 0) append("  |  ${item.pageCount}p")
                     append("  |  ${FileStore.formatBytes(item.sizeBytes)}")
                 }
-                Text(meta, style = G1Type.monoLabel, color = colors.onCardPrimaryMuted)
+                Text(meta, style = G1Type.monoLabel, color = fgMuted)
                 if (item.tags.isNotEmpty()) {
                     Text(
                         text = item.tags.joinToString("  #") { it }.let { "#$it" },
                         style = G1Type.caption,
-                        color = colors.onCardPrimaryMuted,
+                        color = fgMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-            Icon(
-                imageVector = Icons.Rounded.MoreVert,
-                contentDescription = "Options",
-                tint = colors.onCardPrimaryMuted,
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .clickable(onClick = onOpenMenu)
-                    .padding(10.dp)
-            )
-            DropdownMenu(expanded = expanded, onDismissRequest = onDismissMenu) {
-                DropdownMenuItem(
-                    leadingIcon = { Icon(Icons.Rounded.PushPin, contentDescription = null) },
-                    text = { Text(if (item.pinned) "Unpin" else "Pin") },
-                    onClick = onTogglePin
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = "Selected",
+                    tint = fg,
+                    modifier = Modifier.size(28.dp).padding(end = 4.dp)
                 )
-                DropdownMenuItem(text = { Text("Move to folder") }, onClick = onMove)
-                DropdownMenuItem(text = { Text("Tags") }, onClick = onTags)
-                DropdownMenuItem(text = { Text("Delete") }, onClick = onDelete)
+            } else {
+                if (item.itemType == ItemType.SCAN && onQuickAddPages != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.cardSubtle,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onQuickAddPages)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Add pages",
+                                tint = fg,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Options",
+                    tint = fgMuted,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenMenu)
+                        .padding(9.dp)
+                )
+                DropdownMenu(expanded = expanded, onDismissRequest = onDismissMenu) {
+                    DropdownMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.PushPin, contentDescription = null) },
+                        text = { Text(if (item.pinned) "Unpin" else "Pin") },
+                        onClick = onTogglePin
+                    )
+                    if (item.itemType == ItemType.SCAN && onQuickAddPages != null) {
+                        DropdownMenuItem(
+                            leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                            text = { Text("Add pages") },
+                            onClick = {
+                                onDismissMenu()
+                                onQuickAddPages()
+                            }
+                        )
+                    }
+                    DropdownMenuItem(text = { Text("Move to folder") }, onClick = onMove)
+                    DropdownMenuItem(text = { Text("Tags") }, onClick = onTags)
+                    DropdownMenuItem(text = { Text("Delete") }, onClick = onDelete)
+                }
             }
         }
     }
