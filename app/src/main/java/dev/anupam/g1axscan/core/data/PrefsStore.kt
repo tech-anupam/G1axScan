@@ -16,7 +16,7 @@ data class AppPrefs(
     val hapticsEnabled: Boolean = true,
     val hindiOcrEnabled: Boolean = true,
     val keepPdfText: Boolean = true,
-    val defaultFilter: String = "ORIGINAL",
+    val defaultFilter: String = "ENHANCE",
     val aiProvider: AiProvider = AiProvider.GEMINI,
     val aiBaseUrl: String = AiProvider.GEMINI.defaultBaseUrl,
     val aiModel: String = AiProvider.GEMINI.defaultModel,
@@ -41,7 +41,7 @@ class PrefsStore(context: Context) {
             hapticsEnabled = prefs.getBoolean("haptics", true),
             hindiOcrEnabled = prefs.getBoolean("hindi_ocr", true),
             keepPdfText = prefs.getBoolean("keep_pdf_text", true),
-            defaultFilter = prefs.getString("default_filter", "ORIGINAL") ?: "ORIGINAL",
+            defaultFilter = prefs.getString("default_filter_v2", "ENHANCE") ?: "ENHANCE",
             aiProvider = provider,
             aiBaseUrl = prefs.getString("ai_base_url", provider.defaultBaseUrl) ?: provider.defaultBaseUrl,
             aiModel = prefs.getString("ai_model", provider.defaultModel) ?: provider.defaultModel,
@@ -58,7 +58,7 @@ class PrefsStore(context: Context) {
             .putBoolean("haptics", value.hapticsEnabled)
             .putBoolean("hindi_ocr", value.hindiOcrEnabled)
             .putBoolean("keep_pdf_text", value.keepPdfText)
-            .putString("default_filter", value.defaultFilter)
+            .putString("default_filter_v2", value.defaultFilter)
             .putString("ai_provider", value.aiProvider.name)
             .putString("ai_base_url", value.aiBaseUrl)
             .putString("ai_model", value.aiModel)

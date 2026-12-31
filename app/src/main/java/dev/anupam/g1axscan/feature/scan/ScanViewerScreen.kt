@@ -1183,34 +1183,60 @@ fun ScanViewerScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = applyToAll, onCheckedChange = { applyToAll = it })
-                            Text("Apply to all pages", style = G1Type.label, color = colors.onCardPrimary)
+                            Text("All pages", style = G1Type.label, color = colors.onCardPrimary)
                         }
-                        G1PillButton(
-                            text = "Apply",
-                            inverted = true,
-                            onClick = {
-                                busyLabel = "APPLYING FILTER"
-                                val chosen = selectedFilter
-                                val str = filterStrength.toInt()
-                                val all = applyToAll
-                                scope.launch {
-                                    val updated = pages.map { p ->
-                                        if (all || p.id == activePage.id) {
-                                            val out = container.fileStore.newScanFile("flt", "jpg")
-                                            ImageEnhancer.applyFilterToFile(p.originalPath, out, chosen, str, p.rotationDeg)
-                                            p.copy(
-                                                processedPath = out.absolutePath,
-                                                filterName = chosen.name,
-                                                filterStrength = str
-                                            )
-                                        } else p
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (selectedFilter != ScanFilter.ORIGINAL) {
+                                G1PillButton(
+                                    text = "Original",
+                                    inverted = false,
+                                    onClick = {
+                                        selectedFilter = ScanFilter.ORIGINAL
+                                        busyLabel = "REVERTING"
+                                        scope.launch {
+                                            val updated = pages.map { p ->
+                                                if (applyToAll || p.id == activePage.id) {
+                                                    val out = container.fileStore.newScanFile("orig", "jpg")
+                                                    ImageEnhancer.applyFilterToFile(p.originalPath, out, ScanFilter.ORIGINAL, 76, p.rotationDeg)
+                                                    p.copy(processedPath = out.absolutePath, filterName = ScanFilter.ORIGINAL.name)
+                                                } else p
+                                            }
+                                            container.repository.updateScanPages(itemId, updated)
+                                            compareOriginal = false
+                                            busyLabel = null
+                                            Toast.makeText(context, "Reverted to original", Toast.LENGTH_SHORT).show()
+                                        }
                                     }
-                                    container.repository.updateScanPages(itemId, updated)
-                                    compareOriginal = false
-                                    busyLabel = null
-                                }
+                                )
                             }
-                        )
+                            G1PillButton(
+                                text = "Apply",
+                                inverted = true,
+                                onClick = {
+                                    busyLabel = "APPLYING FILTER"
+                                    val chosen = selectedFilter
+                                    val str = filterStrength.toInt()
+                                    val all = applyToAll
+                                    scope.launch {
+                                        val updated = pages.map { p ->
+                                            if (all || p.id == activePage.id) {
+                                                val out = container.fileStore.newScanFile("flt", "jpg")
+                                                ImageEnhancer.applyFilterToFile(p.originalPath, out, chosen, str, p.rotationDeg)
+                                                p.copy(
+                                                    processedPath = out.absolutePath,
+                                                    filterName = chosen.name,
+                                                    filterStrength = str
+                                                )
+                                            } else p
+                                        }
+                                        container.repository.updateScanPages(itemId, updated)
+                                        compareOriginal = false
+                                        busyLabel = null
+                                        Toast.makeText(context, "Saved ${chosen.label}", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }

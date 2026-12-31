@@ -167,7 +167,7 @@ fun ScanScreen(
     var docFilter by remember {
         mutableStateOf(
             runCatching { ScanFilter.valueOf(container.prefsStore.load().defaultFilter) }
-                .getOrDefault(ScanFilter.ORIGINAL)
+                .getOrDefault(ScanFilter.ENHANCE)
         )
     }
     var showFilterStrip by remember { mutableStateOf(false) }
