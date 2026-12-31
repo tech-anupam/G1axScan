@@ -221,21 +221,22 @@ fun G1CutoutScannerOverlay(
 
         val c = if (detected) Color(0xFF34D399) else Color(0xFFF5F5F2)
         val sw = 4.dp.toPx()
-        val arm = (minOf(boxW, boxH) * 0.14f).coerceIn(22.dp.toPx(), 42.dp.toPx())
-        drawLine(c, Offset(left, top + arm), Offset(left, top + cr), sw, StrokeCap.Round)
-        drawLine(c, Offset(left + cr, top), Offset(left + arm, top), sw, StrokeCap.Round)
-        drawArc(c, 180f, 90f, false, Offset(left, top), Size(cr * 2, cr * 2), style = Stroke(sw, cap = StrokeCap.Round))
+        val arcR = cr.coerceAtMost(minOf(boxW, boxH) * 0.22f)
+        val arm = (minOf(boxW, boxH) * 0.16f).coerceAtLeast(arcR + 14.dp.toPx())
+        drawLine(c, Offset(left, top + arm), Offset(left, top + arcR), sw, StrokeCap.Round)
+        drawLine(c, Offset(left + arcR, top), Offset(left + arm, top), sw, StrokeCap.Round)
+        drawArc(c, 180f, 90f, false, Offset(left, top), Size(arcR * 2, arcR * 2), style = Stroke(sw, cap = StrokeCap.Round))
 
-        drawLine(c, Offset(right - arm, top), Offset(right - cr, top), sw, StrokeCap.Round)
-        drawLine(c, Offset(right, top + cr), Offset(right, top + arm), sw, StrokeCap.Round)
-        drawArc(c, 270f, 90f, false, Offset(right - cr * 2, top), Size(cr * 2, cr * 2), style = Stroke(sw, cap = StrokeCap.Round))
+        drawLine(c, Offset(right - arm, top), Offset(right - arcR, top), sw, StrokeCap.Round)
+        drawLine(c, Offset(right, top + arcR), Offset(right, top + arm), sw, StrokeCap.Round)
+        drawArc(c, 270f, 90f, false, Offset(right - arcR * 2, top), Size(arcR * 2, arcR * 2), style = Stroke(sw, cap = StrokeCap.Round))
 
-        drawLine(c, Offset(left, bottom - arm), Offset(left, bottom - cr), sw, StrokeCap.Round)
-        drawLine(c, Offset(left + cr, bottom), Offset(left + arm, bottom), sw, StrokeCap.Round)
-        drawArc(c, 90f, 90f, false, Offset(left, bottom - cr * 2), Size(cr * 2, cr * 2), style = Stroke(sw, cap = StrokeCap.Round))
+        drawLine(c, Offset(left, bottom - arm), Offset(left, bottom - arcR), sw, StrokeCap.Round)
+        drawLine(c, Offset(left + arcR, bottom), Offset(left + arm, bottom), sw, StrokeCap.Round)
+        drawArc(c, 90f, 90f, false, Offset(left, bottom - arcR * 2), Size(arcR * 2, arcR * 2), style = Stroke(sw, cap = StrokeCap.Round))
 
-        drawLine(c, Offset(right - arm, bottom), Offset(right - cr, bottom), sw, StrokeCap.Round)
-        drawLine(c, Offset(right, bottom - cr), Offset(right, bottom - arm), sw, StrokeCap.Round)
-        drawArc(c, 0f, 90f, false, Offset(right - cr * 2, bottom - cr * 2), Size(cr * 2, cr * 2), style = Stroke(sw, cap = StrokeCap.Round))
+        drawLine(c, Offset(right - arm, bottom), Offset(right - arcR, bottom), sw, StrokeCap.Round)
+        drawLine(c, Offset(right, bottom - arcR), Offset(right, bottom - arm), sw, StrokeCap.Round)
+        drawArc(c, 0f, 90f, false, Offset(right - arcR * 2, bottom - arcR * 2), Size(arcR * 2, arcR * 2), style = Stroke(sw, cap = StrokeCap.Round))
     }
 }

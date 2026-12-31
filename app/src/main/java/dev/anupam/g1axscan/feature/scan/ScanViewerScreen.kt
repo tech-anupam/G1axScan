@@ -173,19 +173,46 @@ fun ScanViewerScreen(
     val activePage = pages.getOrNull(safeIndex)
     val filterThumbs = remember(activePage?.originalPath) { mutableStateOf<Map<ScanFilter, Bitmap>>(emptyMap()) }
 
-    LaunchedEffect(activePage?.originalPath, showFilterDrawer) {
+    LaunchedEffect(activePage?.originalPath, activePage?.rotationDeg, showFilterDrawer) {
         if (!showFilterDrawer) return@LaunchedEffect
         val srcPath = activePage?.originalPath ?: return@LaunchedEffect
+        val rot = activePage.rotationDeg
         val generated = withContext(Dispatchers.Default) {
-            val tiny = ImageEnhancer.decodeNormalized(srcPath, 160) ?: return@withContext emptyMap()
+            val base = ImageEnhancer.decodeNormalized(srcPath, 140) ?: return@withContext emptyMap()
+            val tiny = if (rot % 360 == 0) base else {
+                val m = android.graphics.Matrix().apply { postRotate((rot % 360).toFloat()) }
+                Bitmap.createBitmap(base, 0, 0, base.width, base.height, m, true).also {
+                    if (it != base) base.recycle()
+                }
+            }
             val map = linkedMapOf<ScanFilter, Bitmap>()
             ScanFilter.entries.forEach { f ->
-                map[f] = ImageEnhancer.applyFilter(tiny, f, 74)
+                map[f] = ImageEnhancer.applyFilter(tiny, f, 76)
             }
             tiny.recycle()
             map
         }
         filterThumbs.value = generated
+    }
+
+    LaunchedEffect(activePage?.originalPath, activePage?.rotationDeg, selectedFilter, filterStrength, showFilterDrawer, compareOriginal) {
+        if (!showFilterDrawer || compareOriginal) return@LaunchedEffect
+        val target = activePage ?: return@LaunchedEffect
+        val appliedName = runCatching { ScanFilter.valueOf(target.filterName) }.getOrDefault(ScanFilter.ORIGINAL)
+        if (selectedFilter == appliedName && filterStrength.toInt() == target.filterStrength) return@LaunchedEffect
+        val live = withContext(Dispatchers.Default) {
+            val base = ImageEnhancer.decodeNormalized(target.originalPath, 1100) ?: return@withContext null
+            val rotated = if (target.rotationDeg % 360 == 0) base else {
+                val m = android.graphics.Matrix().apply { postRotate((target.rotationDeg % 360).toFloat()) }
+                Bitmap.createBitmap(base, 0, 0, base.width, base.height, m, true).also {
+                    if (it != base) base.recycle()
+                }
+            }
+            val out = ImageEnhancer.applyFilter(rotated, selectedFilter, filterStrength.toInt())
+            if (out != rotated) rotated.recycle()
+            out
+        }
+        if (live != null) previewBmp = live
     }
 
     LaunchedEffect(activePage?.id, activePage?.processedPath, activePage?.originalPath, compareOriginal) {
@@ -1013,6 +1040,72 @@ fun ScanViewerScreen(
                 }
             }
 
+            if (pages.size > 1 && !gridMode) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = G1Spacing.md, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    pages.forEachIndexed { idx, p ->
+                        val active = idx == safeIndex
+                        var pThumb by remember(p.processedPath) { mutableStateOf<Bitmap?>(null) }
+                        LaunchedEffect(p.processedPath) {
+                            pThumb = withContext(Dispatchers.Default) {
+                                ImageEnhancer.decodeNormalized(p.processedPath, 140)
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .size(width = 44.dp, height = 56.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { selectedIdx = idx },
+                            shape = RoundedCornerShape(8.dp),
+                            color = colors.cardSubtle,
+                            border = BorderStroke(
+                                if (active) 2.dp else 1.dp,
+                                if (active) AccentRed else colors.hairlineOnPrimary
+                            )
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                pThumb?.let {
+                                    Image(
+                                        bitmap = it.asImageBitmap(),
+                                        contentDescription = "Page ${idx + 1}",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                Text(
+                                    text = "${idx + 1}",
+                                    style = G1Type.monoLabel,
+                                    color = Color.White,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .background(Color(0xAA000000))
+                                        .padding(horizontal = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .size(width = 44.dp, height = 56.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { showAddChoice = true },
+                        shape = RoundedCornerShape(8.dp),
+                        color = colors.cardPrimary,
+                        border = BorderStroke(1.dp, colors.hairlineOnPrimary)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Add pages", tint = colors.onCardPrimary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+
             if (showFilterDrawer && activePage != null) {
                 G1BentoCard(
                     modifier = Modifier
@@ -1137,9 +1230,7 @@ fun ScanViewerScreen(
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     ViewerBarBtn(Icons.Rounded.Add, "Add") {
-                        addImageLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
+                        showAddChoice = true
                     }
                     ViewerBarBtn(Icons.Rounded.Crop, "Crop") {
                         croppingPage = activePage
@@ -1149,7 +1240,7 @@ fun ScanViewerScreen(
                         busyLabel = "ROTATING"
                         scope.launch {
                             val newRot = (target.rotationDeg + 90) % 360
-                            val f = runCatching { ScanFilter.valueOf(target.filterName) }.getOrDefault(ScanFilter.ENHANCE)
+                            val f = runCatching { ScanFilter.valueOf(target.filterName) }.getOrDefault(ScanFilter.ORIGINAL)
                             val out = container.fileStore.newScanFile("rot", "jpg")
                             ImageEnhancer.applyFilterToFile(target.originalPath, out, f, target.filterStrength, newRot)
                             val updated = pages.map { if (it.id == target.id) it.copy(processedPath = out.absolutePath, rotationDeg = newRot) else it }
