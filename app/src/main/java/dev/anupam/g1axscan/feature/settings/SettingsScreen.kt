@@ -1,5 +1,7 @@
 package dev.anupam.g1axscan.feature.settings
 
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -214,6 +217,20 @@ fun SettingsScreen(
                     label = { Text("API key") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(G1Spacing.xs))
+                G1PillButton(
+                    text = "Get ${prefs.aiProvider.label.substringBefore('-')} API key",
+                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                    inverted = false,
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(prefs.aiProvider.keyUrl)))
+                        }.onFailure {
+                            Toast.makeText(context, prefs.aiProvider.keyUrl, Toast.LENGTH_LONG).show()
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(G1Spacing.sm))

@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,8 +17,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import dev.anupam.g1axscan.G1Container
+import dev.anupam.g1axscan.IncomingShare
 import dev.anupam.g1axscan.core.data.ItemType
+import dev.anupam.g1axscan.core.data.ScanPageEntity
 import dev.anupam.g1axscan.core.data.WorkspaceItemEntity
+import dev.anupam.g1axscan.core.engine.ImageEnhancer
+import dev.anupam.g1axscan.core.engine.ScanFilter
+import java.util.UUID
 import dev.anupam.g1axscan.core.designsystem.G1CanvasBackground
 import dev.anupam.g1axscan.core.designsystem.G1Destination
 import dev.anupam.g1axscan.core.designsystem.G1FloatingDock
@@ -30,12 +36,14 @@ import dev.anupam.g1axscan.feature.notes.NotesScreen
 import dev.anupam.g1axscan.feature.office.DocEditorScreen
 import dev.anupam.g1axscan.feature.office.SheetEditorScreen
 import dev.anupam.g1axscan.feature.office.encodeDocFromPlainText
+import dev.anupam.g1axscan.feature.pdf.PdfToolMode
 import dev.anupam.g1axscan.feature.pdf.PdfToolsScreen
 import dev.anupam.g1axscan.feature.pdf.PdfViewerScreen
 import dev.anupam.g1axscan.feature.scan.ScanCaptureMode
 import dev.anupam.g1axscan.feature.scan.ScanScreen
 import dev.anupam.g1axscan.feature.scan.ScanViewerScreen
 import dev.anupam.g1axscan.feature.settings.SettingsScreen
+import dev.anupam.g1axscan.feature.signature.SignatureStudioScreen
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -45,7 +53,8 @@ private sealed interface OverlayRoute {
     data class NoteEditor(val itemId: String) : OverlayRoute
     data class DocEditor(val itemId: String) : OverlayRoute
     data class SheetEditor(val itemId: String) : OverlayRoute
-    data class PdfTools(val initialPdfFile: File? = null) : OverlayRoute
+    data class PdfTools(val initialPdfFile: File? = null, val initialMode: PdfToolMode = if (initialPdfFile != null) PdfToolMode.COMPRESS else PdfToolMode.TARGET_KB) : OverlayRoute
+    data object SignatureStudio : OverlayRoute
     data class AiStudy(val images: List<String>, val prompt: String) : OverlayRoute
 }
 
@@ -53,14 +62,64 @@ private sealed interface OverlayRoute {
 fun G1RootShell(
     container: G1Container,
     themeMode: ThemeMode,
-    onThemeModeChange: (ThemeMode) -> Unit
+    onThemeModeChange: (ThemeMode) -> Unit,
+    incomingShare: IncomingShare? = null,
+    onIncomingShareHandled: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var currentTab by remember { mutableStateOf(G1Destination.HOME) }
     var scanMode by remember { mutableStateOf(ScanCaptureMode.SINGLE) }
     var scanTargetFolder by remember { mutableStateOf<String?>(null) }
+    var scanAppendItemId by remember { mutableStateOf<String?>(null) }
     var overlay by remember { mutableStateOf<OverlayRoute?>(null) }
+
+    LaunchedEffect(incomingShare?.token) {
+        val share = incomingShare ?: return@LaunchedEffect
+        onIncomingShareHandled()
+        if (share.uris.isEmpty()) return@LaunchedEffect
+        val isPdf = share.mimeType.contains("pdf", ignoreCase = true)
+        if (isPdf) {
+            val uri = share.uris.first()
+            val rawName = container.fileStore.getDisplayName(uri)
+            val file = container.fileStore.copyUriToImport(uri, "pdf")
+            if (file != null) {
+                val pages = container.pdfEngine.getPageCount(file)
+                val title = rawName?.substringBeforeLast('.')?.trim().takeUnless { it.isNullOrBlank() } ?: "Shared PDF"
+                val item = container.repository.registerPdf(title, file, pages)
+                Toast.makeText(context, "Imported $title", Toast.LENGTH_SHORT).show()
+                overlay = OverlayRoute.PdfViewer(item.id)
+            }
+        } else {
+            val pages = mutableListOf<ScanPageEntity>()
+            share.uris.forEachIndexed { idx, uri ->
+                val file = container.fileStore.copyUriToImport(uri, "jpg") ?: return@forEachIndexed
+                if (file.extension.equals("pdf", ignoreCase = true)) {
+                    val name = container.fileStore.getDisplayName(uri)?.substringBeforeLast('.')?.trim().takeUnless { it.isNullOrBlank() } ?: "Shared PDF"
+                    val cnt = container.pdfEngine.getPageCount(file)
+                    val pdfItem = container.repository.registerPdf(name, file, cnt)
+                    overlay = OverlayRoute.PdfViewer(pdfItem.id)
+                    return@LaunchedEffect
+                }
+                pages.add(
+                    ScanPageEntity(
+                        id = UUID.randomUUID().toString(),
+                        itemId = "",
+                        orderIndex = idx,
+                        originalPath = file.absolutePath,
+                        processedPath = file.absolutePath,
+                        filterName = ScanFilter.ORIGINAL.name,
+                        filterStrength = 76
+                    )
+                )
+            }
+            if (pages.isNotEmpty()) {
+                val item = container.repository.createScanItem("Shared scan", null, pages)
+                Toast.makeText(context, "Imported ${pages.size} image(s)", Toast.LENGTH_SHORT).show()
+                overlay = OverlayRoute.ScanViewer(item.id, openFilters = true)
+            }
+        }
+    }
 
     BackHandler(enabled = overlay != null) {
         overlay = null
@@ -114,7 +173,14 @@ fun G1RootShell(
                     onSendTextToNote = { t, b -> createAndOpenNote(t, b, null) },
                     onSendTextToDoc = { t, b -> createAndOpenDoc(t, b, null) },
                     onSendImagesToAi = { imgs, prompt -> overlay = OverlayRoute.AiStudy(imgs, prompt) },
-                    initialOpenFilters = activeOverlay.openFilters
+                    initialOpenFilters = activeOverlay.openFilters,
+                    onAddFromCamera = { targetId ->
+                        scanAppendItemId = targetId
+                        scanTargetFolder = null
+                        scanMode = ScanCaptureMode.SINGLE
+                        overlay = null
+                        currentTab = G1Destination.SCAN
+                    }
                 )
                 is OverlayRoute.PdfViewer -> PdfViewerScreen(
                     itemId = activeOverlay.itemId,
@@ -147,7 +213,12 @@ fun G1RootShell(
                 is OverlayRoute.PdfTools -> PdfToolsScreen(
                     container = container,
                     onBack = { overlay = null },
-                    initialPdfFile = activeOverlay.initialPdfFile
+                    initialPdfFile = activeOverlay.initialPdfFile,
+                    initialMode = activeOverlay.initialMode
+                )
+                OverlayRoute.SignatureStudio -> SignatureStudioScreen(
+                    container = container,
+                    onBack = { overlay = null }
                 )
                 is OverlayRoute.AiStudy -> AiStudyScreen(
                     container = container,
@@ -180,11 +251,21 @@ fun G1RootShell(
                         G1Destination.HOME -> HomeScreen(
                             container = container,
                             onOpenScanMode = { mode ->
+                                scanAppendItemId = null
                                 scanMode = mode
                                 scanTargetFolder = null
                                 currentTab = G1Destination.SCAN
                             },
-                            onOpenPdfTools = { overlay = OverlayRoute.PdfTools() },
+                            onAddFromCamera = { targetId ->
+                                scanAppendItemId = targetId
+                                scanMode = ScanCaptureMode.SINGLE
+                                scanTargetFolder = null
+                                currentTab = G1Destination.SCAN
+                            },
+                            onOpenFiles = { currentTab = G1Destination.FILES },
+                            onOpenPdfTools = { overlay = OverlayRoute.PdfTools(initialMode = PdfToolMode.COMPRESS) },
+                            onOpenTargetKb = { overlay = OverlayRoute.PdfTools(initialMode = PdfToolMode.TARGET_KB) },
+                            onOpenSignatureStudio = { overlay = OverlayRoute.SignatureStudio },
                             onOpenAi = { overlay = OverlayRoute.AiStudy(emptyList(), "") },
                             onOpenItem = { openWorkspaceItem(it) },
                             onOpenSettings = { currentTab = G1Destination.SETTINGS }
@@ -205,8 +286,13 @@ fun G1RootShell(
                             container = container,
                             initialMode = scanMode,
                             targetFolderId = scanTargetFolder,
-                            onClose = { currentTab = G1Destination.HOME },
+                            appendToItemId = scanAppendItemId,
+                            onClose = {
+                                scanAppendItemId = null
+                                currentTab = G1Destination.HOME
+                            },
                             onScanCreated = { id, openFilters ->
+                                scanAppendItemId = null
                                 overlay = OverlayRoute.ScanViewer(id, openFilters)
                             },
                             onCreateNoteFromText = { t, b ->
@@ -217,6 +303,13 @@ fun G1RootShell(
                         G1Destination.FILES -> FilesScreen(
                             container = container,
                             onOpenScan = {
+                                scanAppendItemId = null
+                                scanMode = ScanCaptureMode.SINGLE
+                                scanTargetFolder = null
+                                currentTab = G1Destination.SCAN
+                            },
+                            onAddFromCamera = { targetId ->
+                                scanAppendItemId = targetId
                                 scanMode = ScanCaptureMode.SINGLE
                                 scanTargetFolder = null
                                 currentTab = G1Destination.SCAN

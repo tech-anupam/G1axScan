@@ -132,7 +132,8 @@ fun ScanViewerScreen(
     onSendTextToNote: (String, String) -> Unit,
     onSendTextToDoc: (String, String) -> Unit,
     onSendImagesToAi: (List<String>, String) -> Unit,
-    initialOpenFilters: Boolean = false
+    initialOpenFilters: Boolean = false,
+    onAddFromCamera: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val colors = G1Theme.colors
@@ -150,6 +151,7 @@ fun ScanViewerScreen(
     var showRenameDialog by remember { mutableStateOf(false) }
     var showSignature by remember { mutableStateOf(false) }
     var showWatermark by remember { mutableStateOf(false) }
+    var showAddChoice by remember { mutableStateOf(false) }
     var croppingPage by remember { mutableStateOf<ScanPageEntity?>(null) }
     var compareOriginal by remember { mutableStateOf(false) }
     var applyToAll by remember { mutableStateOf(false) }
@@ -209,7 +211,7 @@ fun ScanViewerScreen(
         runCatching {
             val includeHi = container.prefsStore.load().hindiOcrEnabled
             val ocrSrc = if (File(target.originalPath).exists()) target.originalPath else target.processedPath
-            container.ocrEngine.extractWithBoxes(ocrSrc, includeHi, target.rotationDeg)
+            container.ocrEngine.extractWithBoxes(ocrSrc, includeHi, target.rotationDeg, highPrecision = true)
         }.onSuccess { res ->
             ocrWords = res.words
             ocrOutput = res.fullText
@@ -290,14 +292,25 @@ fun ScanViewerScreen(
 
     if (showSignature && activePage != null) {
         SignatureDialog(
+            pagePreviewPath = activePage.processedPath,
+            fileStore = container.fileStore,
             onDismiss = { showSignature = false },
-            onApply = { sigBmp, dateLabel ->
+            onApply = { placement ->
                 showSignature = false
                 busyLabel = "STAMPING SIGNATURE"
                 scope.launch {
                     val out = container.fileStore.newScanFile("sig", "jpg")
-                    ImageEnhancer.stampSignature(activePage.processedPath, out, sigBmp, dateLabel)
-                    sigBmp.recycle()
+                    ImageEnhancer.stampSignature(
+                        sourcePath = activePage.processedPath,
+                        destFile = out,
+                        signatureBitmap = placement.bitmap,
+                        dateLabel = placement.dateLabel,
+                        centerXFrac = placement.centerXFrac,
+                        centerYFrac = placement.centerYFrac,
+                        widthFrac = placement.widthFrac,
+                        rotationDeg = placement.rotationDeg
+                    )
+                    placement.bitmap.recycle()
                     val updated = pages.map { if (it.id == activePage.id) it.copy(processedPath = out.absolutePath) else it }
                     container.repository.updateScanPages(itemId, updated)
                     busyLabel = null
@@ -308,19 +321,49 @@ fun ScanViewerScreen(
 
     if (showWatermark && activePage != null) {
         WatermarkDialog(
+            fileStore = container.fileStore,
             onDismiss = { showWatermark = false },
-            onApply = { text, alpha ->
+            onApply = { opts ->
                 showWatermark = false
                 busyLabel = "ADDING WATERMARK"
                 scope.launch {
                     val out = container.fileStore.newScanFile("wm", "jpg")
-                    ImageEnhancer.stampWatermark(activePage.processedPath, out, text, alpha)
+                    ImageEnhancer.stampWatermark(
+                        sourcePath = activePage.processedPath,
+                        destFile = out,
+                        text = opts.text,
+                        alphaPercent = opts.alphaPercent,
+                        watermarkImagePath = opts.imagePath,
+                        scalePercent = opts.scalePercent,
+                        layoutMode = opts.layoutMode
+                    )
                     val updated = pages.map { if (it.id == activePage.id) it.copy(processedPath = out.absolutePath) else it }
                     container.repository.updateScanPages(itemId, updated)
                     busyLabel = null
                 }
             }
         )
+    }
+
+    if (showAddChoice) {
+        Dialog(onDismissRequest = { showAddChoice = false }) {
+            G1BentoCard(contentPadding = PaddingValues(G1Spacing.cardPaddingLarge)) {
+                Text("Add pages", style = G1Type.displayCard, color = colors.onCardPrimary)
+                Spacer(modifier = Modifier.height(G1Spacing.md))
+                Row(horizontalArrangement = Arrangement.spacedBy(G1Spacing.sm)) {
+                    if (onAddFromCamera != null) {
+                        G1PillButton("Camera", onClick = {
+                            showAddChoice = false
+                            onAddFromCamera(itemId)
+                        }, modifier = Modifier.weight(1f))
+                    }
+                    G1PillButton("Gallery", inverted = onAddFromCamera == null, onClick = {
+                        showAddChoice = false
+                        addImageLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }, modifier = Modifier.weight(1f))
+                }
+            }
+        }
     }
 
     if (showRenameDialog && item != null) {
@@ -540,7 +583,7 @@ fun ScanViewerScreen(
                     }
                     ToolGridCircle(Icons.Rounded.Add, "Add pages", Modifier.weight(1f)) {
                         showMoreSheet = false
-                        addImageLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        showAddChoice = true
                     }
                     ToolGridCircle(Icons.Rounded.TextFields, "Text Lens", Modifier.weight(1f)) {
                         showMoreSheet = false
@@ -744,9 +787,7 @@ fun ScanViewerScreen(
                                 .aspectRatio(0.75f)
                                 .clip(RoundedCornerShape(G1Radius.card))
                                 .clickable {
-                                    addImageLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
+                                    showAddChoice = true
                                 },
                             shape = RoundedCornerShape(G1Radius.card),
                             color = colors.cardPrimary,

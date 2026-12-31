@@ -31,7 +31,9 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PushPin
@@ -62,6 +64,7 @@ import dev.anupam.g1axscan.core.data.ScanPageEntity
 import dev.anupam.g1axscan.core.data.WorkspaceItemEntity
 import dev.anupam.g1axscan.core.designsystem.AccentRed
 import dev.anupam.g1axscan.core.designsystem.G1BentoCard
+import dev.anupam.g1axscan.core.designsystem.G1DonateDialog
 import dev.anupam.g1axscan.core.designsystem.G1DottedDivider
 import dev.anupam.g1axscan.core.designsystem.G1EmptyState
 import dev.anupam.g1axscan.core.designsystem.G1InfoSheet
@@ -96,7 +99,11 @@ private data class StorageSnapshot(
 fun HomeScreen(
     container: G1Container,
     onOpenScanMode: (ScanCaptureMode) -> Unit,
+    onAddFromCamera: (String) -> Unit,
+    onOpenFiles: () -> Unit,
     onOpenPdfTools: () -> Unit,
+    onOpenTargetKb: () -> Unit,
+    onOpenSignatureStudio: () -> Unit,
     onOpenAi: () -> Unit,
     onOpenItem: (WorkspaceItemEntity) -> Unit,
     onOpenSettings: () -> Unit
@@ -105,10 +112,31 @@ fun HomeScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val items by container.repository.items.collectAsState(initial = emptyList())
-    val recent = remember(items) { items.take(8) }
+    var visibleLimit by remember { mutableStateOf(8) }
+    val recent = remember(items, visibleLimit) { items.take(visibleLimit) }
+    val draftCount = remember(items) { container.scanDraftStore.load()?.count ?: 0 }
     var showInfo by remember { mutableStateOf(false) }
+    var showDonate by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val prefs = container.prefsStore.load()
+        val nextCount = prefs.launchCount + 1
+        val now = System.currentTimeMillis()
+        val elapsed = now - prefs.lastDonatePromptAt
+        val due = nextCount >= 3 && elapsed > 18L * 60L * 60L * 1000L && (nextCount % 2 == 1)
+        container.prefsStore.save(
+            prefs.copy(
+                launchCount = nextCount,
+                lastDonatePromptAt = if (due) now else prefs.lastDonatePromptAt
+            )
+        )
+        if (due) {
+            kotlinx.coroutines.delay(1400L)
+            showDonate = true
+        }
+    }
     var menuTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
     var addPageTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
+    var showAddChoiceFor by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
     val selectedIds = remember { mutableStateListOf<String>() }
 
     val addPagesLauncher = rememberLauncherForActivityResult(
@@ -169,6 +197,43 @@ fun HomeScreen(
         G1InfoSheet(onDismiss = { showInfo = false })
     }
 
+    if (showDonate) {
+        G1DonateDialog(onDismiss = { showDonate = false })
+    }
+
+    showAddChoiceFor?.let { target ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showAddChoiceFor = null }) {
+            G1BentoCard(contentPadding = PaddingValues(20.dp)) {
+                Text("Add pages", style = G1Type.displayCard, color = colors.onCardPrimary)
+                Spacer(modifier = Modifier.height(G1Spacing.xs))
+                Text(target.title, style = G1Type.monoLabel, color = colors.onCardPrimaryMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(modifier = Modifier.height(G1Spacing.md))
+                Row(horizontalArrangement = Arrangement.spacedBy(G1Spacing.sm)) {
+                    dev.anupam.g1axscan.core.designsystem.G1PillButton(
+                        text = "Camera",
+                        icon = Icons.Rounded.CenterFocusStrong,
+                        onClick = {
+                            showAddChoiceFor = null
+                            onAddFromCamera(target.id)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    dev.anupam.g1axscan.core.designsystem.G1PillButton(
+                        text = "Gallery",
+                        icon = Icons.AutoMirrored.Rounded.InsertDriveFile,
+                        inverted = false,
+                        onClick = {
+                            showAddChoiceFor = null
+                            addPageTarget = target
+                            addPagesLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -202,7 +267,7 @@ fun HomeScreen(
                     }
                     Spacer(modifier = Modifier.height(G1Spacing.xs))
                     Text(
-                        text = "$today  |  OFFLINE READY",
+                        text = today,
                         style = G1Type.monoLabel,
                         color = colors.textMuted
                     )
@@ -261,12 +326,34 @@ fun HomeScreen(
                         )
                     }
                     Spacer(modifier = Modifier.height(G1Spacing.xs))
-                    Text(
-                        text = "DOC / ID / QR / BOOK",
-                        style = G1Type.monoLabel.copy(fontSize = 10.sp, letterSpacing = 0.2.sp),
-                        color = colors.onCardInvertedMuted,
-                        maxLines = 1
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(
+                            ScanCaptureMode.SINGLE to Icons.Rounded.CenterFocusStrong,
+                            ScanCaptureMode.ID_CARD to Icons.Rounded.Badge,
+                            ScanCaptureMode.QR to Icons.Rounded.QrCodeScanner,
+                            ScanCaptureMode.BOOK to Icons.Rounded.AutoStories
+                        ).forEach { (m, ic) ->
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.onCardInverted.copy(alpha = 0.08f))
+                                    .clickable { onOpenScanMode(m) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = ic,
+                                    contentDescription = m.label,
+                                    tint = colors.onCardInverted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Column(
@@ -302,16 +389,25 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .height(70.dp),
                         contentPadding = PaddingValues(horizontal = G1Spacing.cardPadding, vertical = 10.dp),
-                        onClick = { onOpenScanMode(ScanCaptureMode.SINGLE) }
+                        onClick = {
+                            if (draftCount > 0) onOpenScanMode(ScanCaptureMode.BATCH) else onOpenFiles()
+                        }
                     ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (draftCount > 0) "DRAFT $draftCount" else "${items.size} ITEMS",
+                                style = G1Type.displayCard,
+                                color = colors.onCardPrimary,
+                                maxLines = 1
+                            )
+                            if (draftCount > 0) G1StatusDot(size = 8.dp)
+                        }
                         Text(
-                            text = "EN / HI",
-                            style = G1Type.displayCard,
-                            color = colors.onCardPrimary,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "Offline OCR",
+                            text = if (draftCount > 0) "Tap to resume" else "${items.count { it.itemType.name == "PDF" }} PDF  |  ${items.count { it.itemType.name == "SCAN" }} Scans",
                             style = G1Type.caption,
                             color = colors.onCardPrimaryMuted,
                             maxLines = 1
@@ -350,6 +446,28 @@ fun HomeScreen(
             }
         }
 
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(G1Spacing.gridGap)
+            ) {
+                dev.anupam.g1axscan.core.designsystem.G1PillButton(
+                    text = "Sign Studio",
+                    icon = Icons.Rounded.Draw,
+                    inverted = false,
+                    onClick = onOpenSignatureStudio,
+                    modifier = Modifier.weight(1f)
+                )
+                dev.anupam.g1axscan.core.designsystem.G1PillButton(
+                    text = "Target KB",
+                    icon = Icons.Rounded.Compress,
+                    inverted = false,
+                    onClick = onOpenTargetKb,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
         if (selectedIds.isNotEmpty()) {
             item {
                 G1BentoCard(
@@ -373,7 +491,23 @@ fun HomeScreen(
                             )
                             Text("${selectedIds.size} selected", style = G1Type.title, color = colors.onCardInverted)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = if (selectedIds.size == items.size) "None" else "All",
+                                style = G1Type.monoLabel,
+                                color = colors.onCardInverted,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        if (selectedIds.size == items.size) {
+                                            selectedIds.clear()
+                                        } else {
+                                            selectedIds.clear()
+                                            selectedIds.addAll(items.map { it.id })
+                                        }
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
                             Icon(
                                 Icons.Rounded.PushPin,
                                 contentDescription = "Pin selected",
@@ -452,8 +586,7 @@ fun HomeScreen(
                     },
                     selected = isSelected,
                     onQuickAddPages = {
-                        addPageTarget = item
-                        addPagesLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        showAddChoiceFor = item
                     },
                     expanded = menuTarget?.id == item.id,
                     onOpenMenu = { menuTarget = item },
@@ -469,6 +602,16 @@ fun HomeScreen(
                         scope.launch { container.repository.deleteItem(item) }
                     }
                 )
+            }
+            if (items.size > recent.size) {
+                item {
+                    dev.anupam.g1axscan.core.designsystem.G1PillButton(
+                        text = "Load more (${items.size - recent.size} left)",
+                        inverted = false,
+                        onClick = { visibleLimit += 10 },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
     }

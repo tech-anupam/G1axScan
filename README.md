@@ -26,6 +26,18 @@ No watermarks. No sign-in. No ads. No forced cloud.
 
 ---
 
+## Outputs
+
+<p align="center">
+  <img src="docs/screenshots/feature_filters.png" width="760" alt="Filter Pipeline Comparison" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/feature_watermark.png" width="760" alt="Watermark and Signature Output" />
+</p>
+
+---
+
 ## Dark
 
 <table>
@@ -68,15 +80,17 @@ Most scanner apps bury simple scanning behind login walls, coin systems, pop-ups
 
 | Area | Features |
 | --- | --- |
-| **Scanning** | Full-bleed camera with `Single`, `Batch`, `ID Card`, `QR`, and `Book` modes, `All modes` sheet, 4-line skewed smart crop detection, animated perspective crop, quick `+` add pages, and long-press multi-select |
+| **Scanning** | Full-bleed camera with `Single`, `Batch`, `ID Card`, `QR`, and `Book` modes, `All modes` sheet, 4-line skewed smart crop with A4 fit, draft recovery, Camera/Gallery `+` add pages, incoming Share target, and long-press multi-select with pagination |
 | **ID** | Guided front and back capture cropped tightly to ISO `1.586:1` card ratio and composed cleanly on A4 (`Top / Bottom` or `Side by side`) in true color |
 | **Book** | Horizontal spread cutout with center spine guide that splits facing pages automatically into two clean sequential pages |
-| **QR** | Dimmed rounded-square cutout window with sweeping laser beam for links, UPI, Wi-Fi, email, phone, text, and gallery QR scan |
-| **Filters** | Illumination-flattened `Magic`, `No Shadow`, crisp `B&W`, `Lighten`, `Gray`, `Invert`, and `Original` with thumbnails, intensity slider, Compare toggle, and Apply to all pages |
-| **Lens** | Toggleable on-image OCR word highlight mode: tap or swipe across words to select, copy, or send to Notes, Docs, or AI |
-| **Stamps** | Optional hand-drawn signature with date stamp and optional custom watermark for your own copies |
-| **OCR** | Offline English and Hindi (Devanagari) ML Kit recognition with shadow-flattened preprocessing |
-| **Viewer** | Built-in multi-page PDF viewer preserving original filenames, with pinch/double-tap zoom mode, page jump slider, thumbnails, active-page OCR, Save to Downloads, Share, and direct PDF tools handoff |
+| **QR** | Dimmed rounded-square cutout with sweeping laser beam and lock-on checkmark burst animation for links, UPI, Wi-Fi, email, phone, text, and gallery QR scan |
+| **Filters** | `Original` default with inline camera filter bar: illumination-flattened `Magic`, Sauvola `B&W`, `No Shadow`, `Black Ink`, `Blue Ink`, `Red Ink`, `Lighten`, `Gray`, and `Invert` with thumbnails and intensity slider |
+| **Lens** | High-precision tiled on-image OCR word highlight mode for tiny text: tap or swipe across words to select, copy, or send to Notes, Docs, or AI |
+| **Stamps** | Hand-drawn or imported signature with drag-to-place, resize, rotate, and date stamp; optional text or image/logo watermark with opacity, scale, and layout |
+| **Sign** | Standalone Signature Studio with Draw or Type using 7 offline handwritten Google Fonts (`Caveat`, `Dancing Script`, `Great Vibes`, `Allura`, `Kalam`, `Pacifico`, `Sacramento`), ink colors, transparent PNG, JPG target KB, PDF, and real embedded `.docx` export |
+| **Size** | Quality-first Target KB compressor (`20 KB`, `50 KB`, `100 KB`, `200 KB`, `500 KB`, `1 MB`, or custom) for DL, Aadhaar, PAN, and exam portals with binary-search JPEG quality optimization, live quality bar, and pinch-zoom inspection |
+| **OCR** | Offline English and Hindi (Devanagari) ML Kit recognition running on natural RGB originals with tiled fallback and IoU word merging |
+| **Viewer** | Built-in multi-page PDF viewer and editor (reorder, rotate, delete, add pages, update or save copy) with zoom mode, page jump slider, thumbnails, active-page OCR, Save to Downloads, and Share |
 | **PDF** | Images to PDF, Merge, Split / Extract, Reorder, and Compress (`Lossless`, `Balanced`, `Small`) keeping selectable text, with before/after size and zoom preview |
 | **Notes** | Optional Subject > Chapter > Topic nested folders, search, pin, rename, move, and tags |
 | **Office** | Live-preview Docs and Sheets with formatting, basic formulas (`SUM`, `AVG`, `MIN`, `MAX`, `COUNT`, `IF`), dynamic grid sizing, and real `.docx`, `.xlsx`, and `.pdf` exports |
@@ -144,6 +158,14 @@ Everyone is welcome. You do not need to be a programmer to help.
 <p>
   <a href="https://anupambuilds.store"><img alt="Portfolio" src="https://img.shields.io/badge/Portfolio-anupambuilds.store-111112?style=for-the-badge&logo=googlechrome&logoColor=white" /></a>
   <a href="mailto:techwithanupam@gmail.com"><img alt="Paid Development" src="https://img.shields.io/badge/Paid%20Development-techwithanupam%40gmail.com-D71921?style=for-the-badge&logo=gmail&logoColor=white" /></a>
+</p>
+
+---
+
+## Credits
+
+<p>
+  <a href="https://in.pinterest.com/pin/274297433604059758/"><img alt="UI Inspiration Pinterest" src="https://img.shields.io/badge/UI%20Inspiration-Pinterest%20Pin-111112?style=for-the-badge&logo=pinterest&logoColor=white" /></a>
 </p>
 
 ---

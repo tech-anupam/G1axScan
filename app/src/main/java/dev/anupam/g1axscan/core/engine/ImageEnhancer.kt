@@ -24,6 +24,9 @@ enum class ScanFilter(val label: String) {
     ENHANCE("Magic"),
     NO_SHADOW("No Shadow"),
     BW("B&W"),
+    INK_BLACK("Black Ink"),
+    INK_BLUE("Blue Ink"),
+    INK_RED("Red Ink"),
     LIGHTEN("Lighten"),
     GRAYSCALE("Gray"),
     INVERT("Invert")
@@ -218,6 +221,84 @@ object ImageEnhancer {
                         out[rowOff + x] = Color.rgb(v, v, v)
                     }
                 }
+            }
+
+            ScanFilter.INK_BLACK -> {
+                val paperBg = estimatePaperSurface(pixels, w, h)
+                val whiteStart = 0.80f - 0.12f * s
+                val whiteEnd = (whiteStart + 0.12f).coerceAtMost(0.98f)
+                for (i in pixels.indices) {
+                    val p = pixels[i]
+                    val bgVal = paperBg[i].coerceAtLeast(44f)
+                    val rN = (((p ushr 16) and 0xFF) / bgVal).coerceIn(0f, 1.05f)
+                    val gN = (((p ushr 8) and 0xFF) / bgVal).coerceIn(0f, 1.05f)
+                    val bN = ((p and 0xFF) / bgVal).coerceIn(0f, 1.05f)
+                    val lum = rN * 0.299f + gN * 0.587f + bN * 0.114f
+                    val wb = smoothstep(whiteStart, whiteEnd, lum)
+                    val ink = (lum / (whiteStart.coerceAtLeast(0.30f))).coerceIn(0f, 1f)
+                    val crisp = (ink * ink * 0.85f).coerceIn(0f, 1f)
+                    val v = clampByte(((crisp * (1f - wb) + wb) * 255f).roundToInt())
+                    out[i] = Color.rgb(v, v, v)
+                }
+                applyNoHaloSharpen(out, w, h, 0.55f + 0.35f * s)
+            }
+
+            ScanFilter.INK_BLUE -> {
+                val paperBg = estimatePaperSurface(pixels, w, h)
+                val whiteStart = 0.82f - 0.10f * s
+                val whiteEnd = (whiteStart + 0.12f).coerceAtMost(0.98f)
+                for (i in pixels.indices) {
+                    val p = pixels[i]
+                    val bgVal = paperBg[i].coerceAtLeast(44f)
+                    val rN = (((p ushr 16) and 0xFF) / bgVal).coerceIn(0f, 1.08f)
+                    val gN = (((p ushr 8) and 0xFF) / bgVal).coerceIn(0f, 1.08f)
+                    val bN = ((p and 0xFF) / bgVal).coerceIn(0f, 1.08f)
+                    val lum = rN * 0.299f + gN * 0.587f + bN * 0.114f
+                    val blueExcess = (bN - max(rN, gN * 0.96f)).coerceAtLeast(0f)
+                    val isBlueInk = blueExcess > 0.08f - 0.03f * s
+                    if (isBlueInk) {
+                        val strength = ((blueExcess * 2.2f + (1f - lum) * 0.6f)).coerceIn(0.3f, 1f)
+                        val rOut = clampByte(((1f - strength) * 20f).roundToInt())
+                        val gOut = clampByte(((1f - strength) * 58f + 16f).roundToInt())
+                        val bOut = clampByte((165f + (1f - strength) * 75f).roundToInt())
+                        out[i] = Color.rgb(rOut, gOut, bOut)
+                    } else {
+                        val wb = smoothstep(whiteStart, whiteEnd, lum)
+                        val dark = ((lum - 0.42f) * (1.2f + 0.4f * s) + 0.42f).coerceIn(0f, 1f)
+                        val v = clampByte(((dark * (1f - wb) + wb) * 255f).roundToInt())
+                        out[i] = Color.rgb(v, v, v)
+                    }
+                }
+                applyNoHaloSharpen(out, w, h, 0.45f + 0.30f * s)
+            }
+
+            ScanFilter.INK_RED -> {
+                val paperBg = estimatePaperSurface(pixels, w, h)
+                val whiteStart = 0.82f - 0.10f * s
+                val whiteEnd = (whiteStart + 0.12f).coerceAtMost(0.98f)
+                for (i in pixels.indices) {
+                    val p = pixels[i]
+                    val bgVal = paperBg[i].coerceAtLeast(44f)
+                    val rN = (((p ushr 16) and 0xFF) / bgVal).coerceIn(0f, 1.08f)
+                    val gN = (((p ushr 8) and 0xFF) / bgVal).coerceIn(0f, 1.08f)
+                    val bN = ((p and 0xFF) / bgVal).coerceIn(0f, 1.08f)
+                    val lum = rN * 0.299f + gN * 0.587f + bN * 0.114f
+                    val redExcess = (rN - max(gN, bN)).coerceAtLeast(0f)
+                    val isRedInk = redExcess > 0.10f - 0.03f * s
+                    if (isRedInk) {
+                        val strength = ((redExcess * 2.2f + (1f - lum) * 0.55f)).coerceIn(0.3f, 1f)
+                        val rOut = clampByte((175f + (1f - strength) * 60f).roundToInt())
+                        val gOut = clampByte(((1f - strength) * 38f).roundToInt())
+                        val bOut = clampByte(((1f - strength) * 38f).roundToInt())
+                        out[i] = Color.rgb(rOut, gOut, bOut)
+                    } else {
+                        val wb = smoothstep(whiteStart, whiteEnd, lum)
+                        val dark = ((lum - 0.42f) * (1.2f + 0.4f * s) + 0.42f).coerceIn(0f, 1f)
+                        val v = clampByte(((dark * (1f - wb) + wb) * 255f).roundToInt())
+                        out[i] = Color.rgb(v, v, v)
+                    }
+                }
+                applyNoHaloSharpen(out, w, h, 0.45f + 0.30f * s)
             }
 
             ScanFilter.GRAYSCALE -> {
@@ -450,28 +531,82 @@ object ImageEnhancer {
         sourcePath: String,
         destFile: File,
         text: String,
-        alphaPercent: Int
+        alphaPercent: Int,
+        watermarkImagePath: String? = null,
+        scalePercent: Int = 35,
+        layoutMode: String = "TILE"
     ): File = withContext(Dispatchers.Default) {
         val base = decodeNormalized(sourcePath, 2200) ?: throw IllegalStateException("Cannot decode page")
         val copy = base.copy(Bitmap.Config.ARGB_8888, true)
         base.recycle()
         val canvas = Canvas(copy)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(40, 40, 40)
-            alpha = ((alphaPercent.coerceIn(8, 80) / 100f) * 255).roundToInt()
-            textSize = (min(copy.width, copy.height) * 0.08f).coerceAtLeast(36f)
-            textAlign = Paint.Align.CENTER
-            isFakeBoldText = true
+        val alphaVal = ((alphaPercent.coerceIn(8, 90) / 100f) * 255).roundToInt()
+
+        val imgBmp = watermarkImagePath?.let { decodeNormalized(it, 800) }
+        if (imgBmp != null) {
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                alpha = alphaVal
+            }
+            val frac = (scalePercent.coerceIn(12, 85) / 100f)
+            val tw = (min(copy.width, copy.height) * frac).roundToInt().coerceAtLeast(80)
+            val th = (tw * (imgBmp.height.toFloat() / imgBmp.width.coerceAtLeast(1))).roundToInt().coerceAtLeast(40)
+            val stamp = Bitmap.createScaledBitmap(imgBmp, tw, th, true)
+            imgBmp.recycle()
+            when (layoutMode) {
+                "CENTER" -> {
+                    canvas.drawBitmap(stamp, (copy.width - tw) / 2f, (copy.height - th) / 2f, paint)
+                }
+                "CORNER" -> {
+                    val m = copy.width * 0.05f
+                    canvas.drawBitmap(stamp, copy.width - tw - m, copy.height - th - m, paint)
+                }
+                else -> {
+                    canvas.save()
+                    canvas.rotate(-25f, copy.width / 2f, copy.height / 2f)
+                    val sx = (tw * 1.45f).coerceAtLeast(220f)
+                    val sy = (th * 1.85f).coerceAtLeast(200f)
+                    var y = -copy.height * 0.4f
+                    while (y < copy.height * 1.4f) {
+                        var x = -copy.width * 0.4f
+                        while (x < copy.width * 1.4f) {
+                            canvas.drawBitmap(stamp, x, y, paint)
+                            x += sx
+                        }
+                        y += sy
+                    }
+                    canvas.restore()
+                }
+            }
+            stamp.recycle()
+        } else {
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(40, 40, 40)
+                alpha = alphaVal
+                textSize = (min(copy.width, copy.height) * (0.04f + 0.06f * (scalePercent / 100f))).coerceAtLeast(28f)
+                textAlign = Paint.Align.CENTER
+                isFakeBoldText = true
+            }
+            val clean = text.trim()
+            when (layoutMode) {
+                "CENTER" -> {
+                    canvas.drawText(clean, copy.width / 2f, copy.height / 2f, paint)
+                }
+                "CORNER" -> {
+                    paint.textAlign = Paint.Align.RIGHT
+                    canvas.drawText(clean, copy.width - copy.width * 0.05f, copy.height - copy.height * 0.05f, paint)
+                }
+                else -> {
+                    canvas.save()
+                    canvas.rotate(-30f, copy.width / 2f, copy.height / 2f)
+                    val stepY = copy.height / 3f
+                    for (row in -1..4) {
+                        canvas.drawText(clean, copy.width / 2f, row * stepY, paint)
+                    }
+                    canvas.restore()
+                }
+            }
         }
-        canvas.save()
-        canvas.rotate(-30f, copy.width / 2f, copy.height / 2f)
-        val stepY = copy.height / 3f
-        val clean = text.trim()
-        for (row in -1..4) {
-            canvas.drawText(clean, copy.width / 2f, row * stepY, paint)
-        }
-        canvas.restore()
-        saveJpeg(copy, destFile, 92)
+        saveJpeg(copy, destFile, 93)
         copy.recycle()
         destFile
     }
@@ -480,29 +615,38 @@ object ImageEnhancer {
         sourcePath: String,
         destFile: File,
         signatureBitmap: Bitmap,
-        dateLabel: String?
+        dateLabel: String?,
+        centerXFrac: Float = 0.75f,
+        centerYFrac: Float = 0.85f,
+        widthFrac: Float = 0.34f,
+        rotationDeg: Float = 0f
     ): File = withContext(Dispatchers.Default) {
         val base = decodeNormalized(sourcePath, 2200) ?: throw IllegalStateException("Cannot decode page")
         val copy = base.copy(Bitmap.Config.ARGB_8888, true)
         base.recycle()
         val canvas = Canvas(copy)
-        val targetW = (copy.width * 0.34f).roundToInt().coerceAtLeast(160)
+        val targetW = (copy.width * widthFrac.coerceIn(0.12f, 0.85f)).roundToInt().coerceAtLeast(100)
         val ratio = signatureBitmap.height.toFloat() / signatureBitmap.width.coerceAtLeast(1)
-        val targetH = (targetW * ratio).roundToInt().coerceAtLeast(60)
+        val targetH = (targetW * ratio).roundToInt().coerceAtLeast(40)
         val scaled = Bitmap.createScaledBitmap(signatureBitmap, targetW, targetH, true)
-        val left = (copy.width - targetW - copy.width * 0.08f)
-        val top = (copy.height - targetH - copy.height * 0.08f)
+        val cx = (copy.width * centerXFrac.coerceIn(0.05f, 0.95f))
+        val cy = (copy.height * centerYFrac.coerceIn(0.05f, 0.95f))
+        canvas.save()
+        canvas.rotate(rotationDeg, cx, cy)
+        val left = cx - targetW / 2f
+        val top = cy - targetH / 2f
         canvas.drawBitmap(scaled, left, top, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-        scaled.recycle()
         if (!dateLabel.isNullOrBlank()) {
             val dp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.rgb(30, 30, 30)
-                textSize = (copy.width * 0.025f).coerceAtLeast(22f)
-                textAlign = Paint.Align.RIGHT
+                textSize = (copy.width * 0.024f).coerceAtLeast(22f)
+                textAlign = Paint.Align.CENTER
             }
-            canvas.drawText(dateLabel, copy.width - copy.width * 0.08f, top + targetH + dp.textSize * 1.4f, dp)
+            canvas.drawText(dateLabel, cx, top + targetH + dp.textSize * 1.35f, dp)
         }
-        saveJpeg(copy, destFile, 92)
+        canvas.restore()
+        scaled.recycle()
+        saveJpeg(copy, destFile, 93)
         copy.recycle()
         destFile
     }

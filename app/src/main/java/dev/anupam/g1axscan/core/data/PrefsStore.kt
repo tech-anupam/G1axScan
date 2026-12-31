@@ -3,10 +3,10 @@ package dev.anupam.g1axscan.core.data
 import android.content.Context
 import dev.anupam.g1axscan.core.designsystem.ThemeMode
 
-enum class AiProvider(val label: String, val defaultBaseUrl: String, val defaultModel: String) {
-    OPENAI("OpenAI-compatible", "https://api.openai.com/v1", "gpt-4o-mini"),
-    ANTHROPIC("Anthropic", "https://api.anthropic.com/v1", "claude-3-5-sonnet-latest"),
-    GEMINI("Gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-2.0-flash")
+enum class AiProvider(val label: String, val defaultBaseUrl: String, val defaultModel: String, val keyUrl: String) {
+    OPENAI("OpenAI-compatible", "https://api.openai.com/v1", "gpt-4o-mini", "https://platform.openai.com/api-keys"),
+    ANTHROPIC("Anthropic", "https://api.anthropic.com/v1", "claude-3-5-sonnet-latest", "https://console.anthropic.com/settings/keys"),
+    GEMINI("Gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-2.0-flash", "https://aistudio.google.com/apikey")
 }
 
 data class AppPrefs(
@@ -19,7 +19,9 @@ data class AppPrefs(
     val defaultFilter: String = "ORIGINAL",
     val aiProvider: AiProvider = AiProvider.GEMINI,
     val aiBaseUrl: String = AiProvider.GEMINI.defaultBaseUrl,
-    val aiModel: String = AiProvider.GEMINI.defaultModel
+    val aiModel: String = AiProvider.GEMINI.defaultModel,
+    val launchCount: Int = 0,
+    val lastDonatePromptAt: Long = 0L
 )
 
 class PrefsStore(context: Context) {
@@ -42,7 +44,9 @@ class PrefsStore(context: Context) {
             defaultFilter = prefs.getString("default_filter", "ORIGINAL") ?: "ORIGINAL",
             aiProvider = provider,
             aiBaseUrl = prefs.getString("ai_base_url", provider.defaultBaseUrl) ?: provider.defaultBaseUrl,
-            aiModel = prefs.getString("ai_model", provider.defaultModel) ?: provider.defaultModel
+            aiModel = prefs.getString("ai_model", provider.defaultModel) ?: provider.defaultModel,
+            launchCount = prefs.getInt("launch_count", 0),
+            lastDonatePromptAt = prefs.getLong("last_donate_prompt_at", 0L)
         )
     }
 
@@ -58,6 +62,8 @@ class PrefsStore(context: Context) {
             .putString("ai_provider", value.aiProvider.name)
             .putString("ai_base_url", value.aiBaseUrl)
             .putString("ai_model", value.aiModel)
+            .putInt("launch_count", value.launchCount)
+            .putLong("last_donate_prompt_at", value.lastDonatePromptAt)
             .apply()
     }
 }

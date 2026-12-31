@@ -67,6 +67,7 @@ import java.util.UUID
 fun FilesScreen(
     container: G1Container,
     onOpenScan: () -> Unit,
+    onAddFromCamera: (String) -> Unit,
     onOpenPdfTools: () -> Unit,
     onOpenItem: (WorkspaceItemEntity) -> Unit,
     onCreateDoc: () -> Unit,
@@ -81,10 +82,12 @@ fun FilesScreen(
 
     var query by remember { mutableStateOf("") }
     var selectedType by remember { mutableStateOf("All") }
+    var visibleLimit by remember { mutableStateOf(12) }
     var menuTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
     var moveTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
     var tagTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
     var addPageTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
+    var showAddChoiceFor by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
     val selectedIds = remember { mutableStateListOf<String>() }
 
     val addPagesLauncher = rememberLauncherForActivityResult(
@@ -176,6 +179,26 @@ fun FilesScreen(
                 item.ocrText.contains(query, ignoreCase = true) ||
                 item.tagsCsv.contains(query, ignoreCase = true)
             typeOk && queryOk
+        }
+    }
+
+    showAddChoiceFor?.let { target ->
+        Dialog(onDismissRequest = { showAddChoiceFor = null }) {
+            G1BentoCard(contentPadding = PaddingValues(G1Spacing.cardPaddingLarge)) {
+                Text("Add pages", style = G1Type.displayCard, color = colors.onCardPrimary)
+                Spacer(modifier = Modifier.height(G1Spacing.sm))
+                Row(horizontalArrangement = Arrangement.spacedBy(G1Spacing.sm)) {
+                    G1PillButton("Camera", onClick = {
+                        showAddChoiceFor = null
+                        onAddFromCamera(target.id)
+                    }, modifier = Modifier.weight(1f))
+                    G1PillButton("Gallery", inverted = false, onClick = {
+                        showAddChoiceFor = null
+                        addPageTarget = target
+                        addPagesLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }, modifier = Modifier.weight(1f))
+                }
+            }
         }
     }
 
@@ -326,7 +349,7 @@ fun FilesScreen(
                     }
                 }
             }
-            items(filtered, key = { it.id }) { item ->
+            items(filtered.take(visibleLimit), key = { it.id }) { item ->
                 val isSel = item.id in selectedIds
                 WorkspaceItemRow(
                     item = item,
@@ -340,8 +363,7 @@ fun FilesScreen(
                     onLongClick = { if (isSel) selectedIds.remove(item.id) else selectedIds.add(item.id) },
                     selected = isSel,
                     onQuickAddPages = {
-                        addPageTarget = item
-                        addPagesLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        showAddChoiceFor = item
                     },
                     expanded = menuTarget?.id == item.id,
                     onOpenMenu = { menuTarget = item },
@@ -363,6 +385,16 @@ fun FilesScreen(
                         scope.launch { container.repository.deleteItem(item) }
                     }
                 )
+            }
+            if (filtered.size > visibleLimit) {
+                item {
+                    G1PillButton(
+                        text = "Load more (${filtered.size - visibleLimit} left)",
+                        inverted = false,
+                        onClick = { visibleLimit += 12 },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
     }

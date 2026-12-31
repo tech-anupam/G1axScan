@@ -147,7 +147,8 @@ fun ScanScreen(
     targetFolderId: String?,
     onClose: () -> Unit,
     onScanCreated: (String, Boolean) -> Unit,
-    onCreateNoteFromText: (String, String) -> Unit
+    onCreateNoteFromText: (String, String) -> Unit,
+    appendToItemId: String? = null
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -383,11 +384,23 @@ fun ScanScreen(
         container.scanDraftStore.clear()
         savedDraft = null
         val isBook = mode == ScanCaptureMode.BOOK
+        val appendTarget = appendToItemId
         container.appScope.launch {
-            val title = if (isBook) "Book scan" else "Document scan"
-            val item = container.repository.createScanItem(title, targetFolderId, snapshot)
-            withContext(Dispatchers.Main) {
-                onScanCreated(item.id, true)
+            if (appendTarget != null) {
+                val existing = container.repository.getPages(appendTarget).toMutableList()
+                snapshot.forEach { p ->
+                    existing.add(p.copy(itemId = appendTarget, orderIndex = existing.size))
+                }
+                container.repository.updateScanPages(appendTarget, existing)
+                withContext(Dispatchers.Main) {
+                    onScanCreated(appendTarget, false)
+                }
+            } else {
+                val title = if (isBook) "Book scan" else "Document scan"
+                val item = container.repository.createScanItem(title, targetFolderId, snapshot)
+                withContext(Dispatchers.Main) {
+                    onScanCreated(item.id, true)
+                }
             }
         }
     }
@@ -554,10 +567,21 @@ fun ScanScreen(
                             filterStrength = 76
                         )
                         container.scanDraftStore.clear()
-                        val item = container.repository.createScanItem("Document scan", targetFolderId, listOf(page))
-                        withContext(Dispatchers.Main) {
-                            savedDraft = null
-                            onScanCreated(item.id, true)
+                        val appendTarget = appendToItemId
+                        if (appendTarget != null) {
+                            val existing = container.repository.getPages(appendTarget).toMutableList()
+                            existing.add(page.copy(itemId = appendTarget, orderIndex = existing.size))
+                            container.repository.updateScanPages(appendTarget, existing)
+                            withContext(Dispatchers.Main) {
+                                savedDraft = null
+                                onScanCreated(appendTarget, false)
+                            }
+                        } else {
+                            val item = container.repository.createScanItem("Document scan", targetFolderId, listOf(page))
+                            withContext(Dispatchers.Main) {
+                                savedDraft = null
+                                onScanCreated(item.id, true)
+                            }
                         }
                     }.onFailure { err ->
                         withContext(Dispatchers.Main) {
@@ -764,6 +788,7 @@ fun ScanScreen(
                             cornerRadius = 26.dp,
                             showBeam = qrResult == null,
                             showGrid = false,
+                            detected = qrResult != null,
                             beamColor = AccentRed
                         )
                         if (qrResult == null) {
@@ -927,6 +952,9 @@ fun ScanScreen(
                             ScanFilter.ENHANCE,
                             ScanFilter.BW,
                             ScanFilter.NO_SHADOW,
+                            ScanFilter.INK_BLACK,
+                            ScanFilter.INK_BLUE,
+                            ScanFilter.INK_RED,
                             ScanFilter.GRAYSCALE,
                             ScanFilter.LIGHTEN
                         ).forEach { f ->

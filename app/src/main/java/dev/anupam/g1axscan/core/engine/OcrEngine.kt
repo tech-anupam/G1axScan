@@ -15,6 +15,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 data class OcrWord(
     val text: String,
@@ -38,14 +39,15 @@ class OcrEngine {
         imagePath: String,
         includeHindi: Boolean,
         rotationDeg: Int = 0
-    ): String = extractWithBoxes(imagePath, includeHindi, rotationDeg).fullText
+    ): String = extractWithBoxes(imagePath, includeHindi, rotationDeg, highPrecision = false).fullText
 
     suspend fun extractWithBoxes(
         imagePath: String,
         includeHindi: Boolean,
-        rotationDeg: Int = 0
+        rotationDeg: Int = 0,
+        highPrecision: Boolean = false
     ): OcrResult = withContext(Dispatchers.Default) {
-        val base = ImageEnhancer.decodeNormalized(imagePath, 2400)
+        val base = ImageEnhancer.decodeNormalized(imagePath, if (highPrecision) 3200 else 2400)
             ?: throw IllegalStateException("Cannot load page for OCR")
         val natural = if (rotationDeg % 360 != 0) {
             val m = Matrix().apply { postRotate((rotationDeg % 360).toFloat()) }
@@ -57,17 +59,71 @@ class OcrEngine {
         }
         var softNorm: Bitmap? = null
         try {
-            val pass1 = runPass(natural, includeHindi)
-            if (pass1.words.size >= 12) {
-                return@withContext pass1
+            var best = runPass(natural, includeHindi)
+            if (highPrecision || best.words.size < 16) {
+                val tiled = runTiledPass(natural, includeHindi)
+                if (tiled.words.isNotEmpty()) {
+                    val mergedWords = mergeWords(best.words, tiled.words)
+                    val textOut = if (tiled.words.size > best.words.size) tiled.fullText else best.fullText
+                    best = OcrResult(
+                        fullText = reconstructLines(mergedWords).ifBlank { textOut },
+                        words = mergedWords
+                    )
+                }
             }
-            softNorm = ImageEnhancer.prepareForOcr(natural)
-            val pass2 = runPass(softNorm, includeHindi)
-            if (pass2.words.size > pass1.words.size) pass2 else pass1
+            if (best.words.size < 12) {
+                softNorm = ImageEnhancer.prepareForOcr(natural)
+                val normPass = runPass(softNorm, includeHindi)
+                if (normPass.words.size > best.words.size) {
+                    best = normPass
+                } else if (normPass.words.isNotEmpty()) {
+                    val merged = mergeWords(best.words, normPass.words)
+                    best = OcrResult(reconstructLines(merged).ifBlank { best.fullText }, merged)
+                }
+            }
+            best
         } finally {
             softNorm?.recycle()
             natural.recycle()
         }
+    }
+
+    private suspend fun runTiledPass(source: Bitmap, includeHindi: Boolean): OcrResult {
+        val w = source.width
+        val h = source.height
+        if (w < 400 || h < 400) return OcrResult("", emptyList())
+        val tileW = (w * 0.58f).roundToInt().coerceAtMost(w)
+        val tileH = (h * 0.58f).roundToInt().coerceAtMost(h)
+        val xs = listOf(0, (w - tileW).coerceAtLeast(0))
+        val ys = listOf(0, (h - tileH).coerceAtLeast(0))
+        val allWords = mutableListOf<OcrWord>()
+        for (ty in ys) {
+            for (tx in xs) {
+                val crop = Bitmap.createBitmap(source, tx, ty, tileW, tileH)
+                val scale = if (max(tileW, tileH) < 1500) 1.5f else 1f
+                val tileBmp = if (scale > 1f) {
+                    val sw = (tileW * scale).roundToInt()
+                    val sh = (tileH * scale).roundToInt()
+                    Bitmap.createScaledBitmap(crop, sw, sh, true).also {
+                        if (it != crop) crop.recycle()
+                    }
+                } else crop
+                try {
+                    val res = runPass(tileBmp, includeHindi)
+                    res.words.forEach { word ->
+                        val gx0 = ((tx + word.box.left * tileW) / w).coerceIn(0f, 1f)
+                        val gy0 = ((ty + word.box.top * tileH) / h).coerceIn(0f, 1f)
+                        val gx1 = ((tx + word.box.right * tileW) / w).coerceIn(0f, 1f)
+                        val gy1 = ((ty + word.box.bottom * tileH) / h).coerceIn(0f, 1f)
+                        allWords.add(OcrWord(word.text, RectF(gx0, gy0, gx1, gy1)))
+                    }
+                } finally {
+                    tileBmp.recycle()
+                }
+            }
+        }
+        val deduped = mergeWords(emptyList(), allWords)
+        return OcrResult(reconstructLines(deduped), deduped)
     }
 
     private suspend fun runPass(bitmap: Bitmap, includeHindi: Boolean): OcrResult {
@@ -103,6 +159,24 @@ class OcrEngine {
         return OcrResult(combinedText, mergedWords)
     }
 
+    private fun reconstructLines(words: List<OcrWord>): String {
+        if (words.isEmpty()) return ""
+        val sorted = words.sortedWith(compareBy({ it.box.centerY() }, { it.box.left }))
+        val lines = mutableListOf<MutableList<OcrWord>>()
+        sorted.forEach { w ->
+            val h = (w.box.bottom - w.box.top).coerceAtLeast(0.01f)
+            val match = lines.lastOrNull { line ->
+                val refY = line.map { it.box.centerY() }.average().toFloat()
+                val refH = line.map { it.box.bottom - it.box.top }.average().toFloat().coerceAtLeast(0.01f)
+                kotlin.math.abs(w.box.centerY() - refY) <= max(h, refH) * 0.6f
+            }
+            if (match != null) match.add(w) else lines.add(mutableListOf(w))
+        }
+        return lines.joinToString("\n") { line ->
+            line.sortedBy { it.box.left }.joinToString(" ") { it.text }
+        }.trim()
+    }
+
     private fun buildOrderedText(result: Text): String {
         if (result.textBlocks.isEmpty()) return result.text.orEmpty().trim()
         val sortedBlocks = result.textBlocks.sortedWith(
@@ -118,15 +192,18 @@ class OcrEngine {
     private fun mergeWords(primary: List<OcrWord>, secondary: List<OcrWord>): List<OcrWord> {
         val merged = primary.toMutableList()
         secondary.forEach { cand ->
-            val overlaps = merged.any { existing -> boxIoU(existing.box, cand.box) > 0.42f }
-            if (!overlaps) {
+            val hitIdx = merged.indexOfFirst { existing -> boxIoU(existing.box, cand.box) > 0.40f }
+            if (hitIdx < 0) {
                 merged.add(cand)
-            } else if (cand.text.any { it in '\u0900'..'\u097F' }) {
-                val idx = merged.indexOfFirst { boxIoU(it.box, cand.box) > 0.42f }
-                if (idx >= 0) merged[idx] = cand
+            } else {
+                val candHasHi = cand.text.any { it in '\u0900'..'\u097F' }
+                val existingHasHi = merged[hitIdx].text.any { it in '\u0900'..'\u097F' }
+                if ((candHasHi && !existingHasHi) || cand.text.length > merged[hitIdx].text.length + 1) {
+                    merged[hitIdx] = cand
+                }
             }
         }
-        return merged.sortedWith(compareBy({ (it.box.top * 40f).toInt() }, { it.box.left }))
+        return merged.sortedWith(compareBy({ (it.box.top * 48f).toInt() }, { it.box.left }))
     }
 
     private fun boxIoU(a: RectF, b: RectF): Float {

@@ -5,6 +5,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,9 +28,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -36,12 +41,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ZoomIn
@@ -57,6 +67,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,6 +102,13 @@ import dev.anupam.g1axscan.core.designsystem.G1Type
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
+import java.util.UUID
+
+private data class PdfEditEntry(
+    val id: String = UUID.randomUUID().toString(),
+    val originalIndex: Int,
+    val rotationDeg: Int = 0
+)
 
 @Composable
 fun PdfViewerScreen(
@@ -111,9 +129,12 @@ fun PdfViewerScreen(
     var pdfFile by remember { mutableStateOf<File?>(null) }
     var pageCount by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
+    var savingEdit by remember { mutableStateOf(false) }
+    var editMode by remember { mutableStateOf(false) }
     var zoomMode by remember { mutableStateOf(false) }
     var activePage by remember { mutableIntStateOf(0) }
     var showJumpBar by remember { mutableStateOf(false) }
+    var showSaveDialog by remember { mutableStateOf(false) }
 
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var offsetX by remember { mutableFloatStateOf(0f) }
@@ -124,6 +145,45 @@ fun PdfViewerScreen(
 
     val pageCache = remember { mutableStateMapOf<Int, Bitmap>() }
     val thumbCache = remember { mutableStateMapOf<Int, Bitmap>() }
+    val editEntries = remember { mutableStateListOf<PdfEditEntry>() }
+    var editDirty by remember { mutableStateOf(false) }
+
+    val addImageToPdf = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(20)
+    ) { uris ->
+        val src = pdfFile ?: return@rememberLauncherForActivityResult
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        savingEdit = true
+        scope.launch {
+            val imgPaths = uris.mapNotNull { container.fileStore.copyUriToImport(it, "jpg")?.absolutePath }
+            if (imgPaths.isNotEmpty()) {
+                val imgPdf = container.fileStore.newExportFile("add_imgs", "pdf")
+                val merged = container.fileStore.newExportFile("${item?.title ?: "PDF"}_plus", "pdf")
+                runCatching {
+                    container.pdfEngine.imagesToPdf(imgPaths, emptyList(), imgPdf)
+                    container.pdfEngine.mergePdfs(listOf(src, imgPdf), merged)
+                    imgPdf.delete()
+                    val newCount = container.pdfEngine.getPageCount(merged)
+                    pdfFile = merged
+                    pageCount = newCount
+                    pageCache.clear()
+                    thumbCache.clear()
+                    editEntries.clear()
+                    for (i in 0 until newCount) editEntries.add(PdfEditEntry(originalIndex = i))
+                    item?.let { cur ->
+                        val updated = cur.copy(filePath = merged.absolutePath, pageCount = newCount, sizeBytes = merged.length())
+                        container.repository.saveItem(updated)
+                        item = updated
+                    }
+                    editDirty = false
+                    Toast.makeText(context, "Added ${imgPaths.size} page(s)", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, err.message ?: "Add failed", Toast.LENGTH_SHORT).show()
+                }
+            }
+            savingEdit = false
+        }
+    }
 
     LaunchedEffect(itemId) {
         loading = true
@@ -133,9 +193,12 @@ fun PdfViewerScreen(
         pdfFile = file
         pageCache.clear()
         thumbCache.clear()
-        pageCount = if (file != null) container.pdfEngine.getPageCount(file) else 0
-        if (file != null && pageCount > 0 && loaded.pageCount != pageCount) {
-            container.repository.saveItem(loaded.copy(pageCount = pageCount, sizeBytes = file.length()))
+        val count = if (file != null) container.pdfEngine.getPageCount(file) else 0
+        pageCount = count
+        editEntries.clear()
+        for (i in 0 until count) editEntries.add(PdfEditEntry(originalIndex = i))
+        if (file != null && count > 0 && loaded.pageCount != count) {
+            container.repository.saveItem(loaded.copy(pageCount = count, sizeBytes = file.length()))
         }
         loading = false
     }
@@ -150,17 +213,80 @@ fun PdfViewerScreen(
 
     LaunchedEffect(activePage, pdfFile, zoomMode) {
         val file = pdfFile ?: return@LaunchedEffect
-        if (pageCount <= 0) return@LaunchedEffect
+        if (pageCount <= 0 || editMode) return@LaunchedEffect
         val targetWidth = if (zoomMode) 1680 else 1240
         if (!pageCache.containsKey(activePage)) {
             container.pdfEngine.renderPage(file, activePage, targetWidth)?.let { bmp ->
                 if (pageCache.size > 10) {
                     val farthest = pageCache.keys.maxByOrNull { kotlin.math.abs(it - activePage) }
-                    if (farthest != null && farthest != activePage) {
-                        pageCache.remove(farthest)
-                    }
+                    if (farthest != null && farthest != activePage) pageCache.remove(farthest)
                 }
                 pageCache[activePage] = bmp
+            }
+        }
+    }
+
+    fun commitPdfEdits(asNewCopy: Boolean) {
+        val src = pdfFile ?: return
+        if (editEntries.isEmpty()) {
+            Toast.makeText(context, "Keep at least 1 page", Toast.LENGTH_SHORT).show()
+            return
+        }
+        savingEdit = true
+        showSaveDialog = false
+        scope.launch {
+            val baseName = item?.title ?: src.nameWithoutExtension
+            val out = container.fileStore.newExportFile("${baseName}_edited", "pdf")
+            val rotations = mutableMapOf<Int, Int>()
+            editEntries.forEachIndexed { _, entry ->
+                if (entry.rotationDeg != 0) rotations[entry.originalIndex] = entry.rotationDeg
+            }
+            runCatching {
+                container.pdfEngine.extractAndReorderPdf(
+                    inputFile = src,
+                    pageIndicesZeroBased = editEntries.map { it.originalIndex },
+                    rotationsDeg = rotations,
+                    outFile = out
+                )
+            }.onSuccess { savedFile ->
+                val newCount = container.pdfEngine.getPageCount(savedFile)
+                if (asNewCopy) {
+                    container.repository.registerPdf("$baseName (edited)", savedFile, newCount)
+                    Toast.makeText(context, "Saved new copy ($newCount pages)", Toast.LENGTH_SHORT).show()
+                } else {
+                    pdfFile = savedFile
+                    pageCount = newCount
+                    pageCache.clear()
+                    thumbCache.clear()
+                    editEntries.clear()
+                    for (i in 0 until newCount) editEntries.add(PdfEditEntry(originalIndex = i))
+                    item?.let { cur ->
+                        val updated = cur.copy(filePath = savedFile.absolutePath, pageCount = newCount, sizeBytes = savedFile.length())
+                        container.repository.saveItem(updated)
+                        item = updated
+                    }
+                    activePage = 0
+                    Toast.makeText(context, "Updated PDF ($newCount pages)", Toast.LENGTH_SHORT).show()
+                }
+                editDirty = false
+                editMode = false
+            }.onFailure { err ->
+                Toast.makeText(context, err.message ?: "Save failed", Toast.LENGTH_SHORT).show()
+            }
+            savingEdit = false
+        }
+    }
+
+    if (showSaveDialog) {
+        Dialog(onDismissRequest = { showSaveDialog = false }) {
+            G1BentoCard(contentPadding = PaddingValues(G1Spacing.cardPaddingLarge)) {
+                Text("Save PDF changes", style = G1Type.displayCard, color = colors.onCardPrimary)
+                Spacer(modifier = Modifier.height(G1Spacing.xs))
+                Text("${editEntries.size} page(s) in new order.", style = G1Type.caption, color = colors.onCardPrimaryMuted)
+                Spacer(modifier = Modifier.height(G1Spacing.md))
+                G1PillButton("Update this PDF", onClick = { commitPdfEdits(asNewCopy = false) }, modifier = Modifier.fillMaxWidth())
+                Spacer(modifier = Modifier.height(G1Spacing.xs))
+                G1PillButton("Save as new copy", inverted = false, onClick = { commitPdfEdits(asNewCopy = true) }, modifier = Modifier.fillMaxWidth())
             }
         }
     }
@@ -232,7 +358,7 @@ fun PdfViewerScreen(
                     .fillMaxWidth()
                     .padding(horizontal = G1Spacing.sm, vertical = G1Spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(G1Spacing.xs)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -252,29 +378,44 @@ fun PdfViewerScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "$pageCount pages  |  ${FileStore.formatBytes(pdfFile?.length() ?: 0L)}",
+                        text = if (editMode) "EDIT  |  ${editEntries.size} pages" else "$pageCount pages  |  ${FileStore.formatBytes(pdfFile?.length() ?: 0L)}",
                         style = G1Type.monoLabel,
-                        color = colors.textMuted,
+                        color = if (editDirty) AccentRed else colors.textMuted,
                         maxLines = 1
                     )
                 }
                 pdfFile?.let { f ->
-                    HeaderIconCircle(Icons.Rounded.Tune, "PDF tools") { onOpenTools(f) }
-                    HeaderIconCircle(Icons.Rounded.SaveAlt, "Save to Downloads") {
-                        val base = (item?.title ?: f.nameWithoutExtension).replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().ifEmpty { "document" }
-                        val ok = container.fileStore.saveToDownloads(f, "$base.pdf", "application/pdf")
-                        Toast.makeText(context, if (ok) "Saved to Downloads/G1axScan" else "Save failed", Toast.LENGTH_SHORT).show()
+                    HeaderIconCircle(
+                        icon = if (editMode) Icons.Rounded.Close else Icons.Rounded.Edit,
+                        description = if (editMode) "Exit edit" else "Edit pages",
+                        active = editMode
+                    ) {
+                        editMode = !editMode
+                        if (editMode) {
+                            zoomMode = false
+                            showJumpBar = false
+                        }
                     }
-                    HeaderIconCircle(Icons.Rounded.IosShare, "Share PDF") {
-                        container.fileStore.shareFile(f, "application/pdf")
+                    if (!editMode) {
+                        HeaderIconCircle(Icons.Rounded.Tune, "PDF tools") { onOpenTools(f) }
+                        HeaderIconCircle(Icons.Rounded.SaveAlt, "Save to Downloads") {
+                            val base = (item?.title ?: f.nameWithoutExtension).replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().ifEmpty { "document" }
+                            val ok = container.fileStore.saveToDownloads(f, "$base.pdf", "application/pdf")
+                            Toast.makeText(context, if (ok) "Saved to Downloads/G1axScan" else "Save failed", Toast.LENGTH_SHORT).show()
+                        }
+                        HeaderIconCircle(Icons.Rounded.IosShare, "Share PDF") {
+                            container.fileStore.shareFile(f, "application/pdf")
+                        }
+                    } else if (editDirty) {
+                        HeaderIconCircle(Icons.Rounded.Save, "Save changes", active = true) { showSaveDialog = true }
                     }
                 }
             }
 
             when {
-                loading -> {
+                loading || savingEdit -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        G1LoadingState(label = "OPENING PDF")
+                        G1LoadingState(label = if (savingEdit) "SAVING PDF" else "OPENING PDF")
                     }
                 }
                 pdfFile == null || pageCount == 0 -> {
@@ -293,8 +434,136 @@ fun PdfViewerScreen(
                         )
                     }
                 }
+                editMode -> {
+                    val file = pdfFile!!
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(
+                            start = G1Spacing.screenMargin,
+                            end = G1Spacing.screenMargin,
+                            top = G1Spacing.xs,
+                            bottom = 110.dp
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(G1Spacing.gridGap),
+                        verticalArrangement = Arrangement.spacedBy(G1Spacing.gridGap)
+                    ) {
+                        itemsIndexed(editEntries, key = { _, e -> e.id }) { idx, entry ->
+                            val thumb = thumbCache[entry.originalIndex]
+                            LaunchedEffect(file, entry.originalIndex) {
+                                if (!thumbCache.containsKey(entry.originalIndex)) {
+                                    container.pdfEngine.renderPage(file, entry.originalIndex, 340)?.let {
+                                        thumbCache[entry.originalIndex] = it
+                                    }
+                                }
+                            }
+                            G1BentoCard(contentPadding = PaddingValues(8.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(0.75f)
+                                        .clip(RoundedCornerShape(G1Radius.sm))
+                                        .background(Color.White),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    thumb?.let {
+                                        Image(
+                                            bitmap = it.asImageBitmap(),
+                                            contentDescription = "Page ${idx + 1}",
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .graphicsLayer(rotationZ = entry.rotationDeg.toFloat())
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = Color(0xCC0E0E10),
+                                        modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
+                                    ) {
+                                        Text(
+                                            "${idx + 1}",
+                                            style = G1Type.monoLabel,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                        contentDescription = "Move earlier",
+                                        tint = if (idx > 0) colors.onCardPrimary else colors.onCardPrimaryMuted.copy(alpha = 0.35f),
+                                        modifier = Modifier.size(26.dp).clickable(enabled = idx > 0) {
+                                            val t = editEntries[idx - 1]
+                                            editEntries[idx - 1] = editEntries[idx]
+                                            editEntries[idx] = t
+                                            editDirty = true
+                                        }
+                                    )
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.RotateRight,
+                                        contentDescription = "Rotate 90",
+                                        tint = colors.onCardPrimary,
+                                        modifier = Modifier.size(22.dp).clickable {
+                                            editEntries[idx] = entry.copy(rotationDeg = (entry.rotationDeg + 90) % 360)
+                                            editDirty = true
+                                        }
+                                    )
+                                    Icon(
+                                        Icons.Rounded.Delete,
+                                        contentDescription = "Delete page",
+                                        tint = AccentRed,
+                                        modifier = Modifier.size(22.dp).clickable(enabled = editEntries.size > 1) {
+                                            editEntries.removeAt(idx)
+                                            editDirty = true
+                                        }
+                                    )
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = "Move later",
+                                        tint = if (idx < editEntries.lastIndex) colors.onCardPrimary else colors.onCardPrimaryMuted.copy(alpha = 0.35f),
+                                        modifier = Modifier.size(26.dp).clickable(enabled = idx < editEntries.lastIndex) {
+                                            val t = editEntries[idx + 1]
+                                            editEntries[idx + 1] = editEntries[idx]
+                                            editEntries[idx] = t
+                                            editDirty = true
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        item {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(0.75f)
+                                    .clip(RoundedCornerShape(G1Radius.card))
+                                    .clickable {
+                                        addImageToPdf.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    },
+                                shape = RoundedCornerShape(G1Radius.card),
+                                color = colors.cardPrimary,
+                                border = BorderStroke(1.dp, colors.hairlineOnPrimary)
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = "Add image pages", tint = colors.onCardPrimary)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text("Add pages", style = G1Type.label, color = colors.onCardPrimaryMuted)
+                                }
+                            }
+                        }
+                    }
+                }
                 zoomMode -> {
-                    val file = pdfFile ?: return@Column
                     val bmp = pageCache[activePage]
                     Box(
                         modifier = Modifier
@@ -368,16 +637,9 @@ fun PdfViewerScreen(
                             )
                         }
                     }
-                    LaunchedEffect(file, activePage) {
-                        if (!pageCache.containsKey(activePage)) {
-                            container.pdfEngine.renderPage(file, activePage, 1680)?.let {
-                                pageCache[activePage] = it
-                            }
-                        }
-                    }
                 }
                 else -> {
-                    val file = pdfFile ?: return@Column
+                    val file = pdfFile!!
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -399,9 +661,7 @@ fun PdfViewerScreen(
                                 onRendered = { bmp ->
                                     if (pageCache.size > 10) {
                                         val farthest = pageCache.keys.maxByOrNull { kotlin.math.abs(it - pageIdx) }
-                                        if (farthest != null && farthest != pageIdx) {
-                                            pageCache.remove(farthest)
-                                        }
+                                        if (farthest != null && farthest != pageIdx) pageCache.remove(farthest)
                                     }
                                     pageCache[pageIdx] = bmp
                                 },
@@ -419,7 +679,7 @@ fun PdfViewerScreen(
             }
         }
 
-        if (pdfFile != null && pageCount > 0) {
+        if (pdfFile != null && pageCount > 0 && !editMode) {
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -445,15 +705,10 @@ fun PdfViewerScreen(
                                     zoomScale = 1f
                                     offsetX = 0f
                                     offsetY = 0f
-                                    if (!zoomMode) {
-                                        scope.launch { listState.scrollToItem(idx) }
-                                    }
+                                    if (!zoomMode) scope.launch { listState.scrollToItem(idx) }
                                 },
                                 valueRange = 0f..(pageCount - 1).toFloat(),
-                                colors = SliderDefaults.colors(
-                                    thumbColor = AccentRed,
-                                    activeTrackColor = colors.onCardPrimary
-                                )
+                                colors = SliderDefaults.colors(thumbColor = AccentRed, activeTrackColor = colors.onCardPrimary)
                             )
                         }
                         G1DottedDivider()
@@ -463,9 +718,7 @@ fun PdfViewerScreen(
                                 val thumb = thumbCache[idx]
                                 LaunchedEffect(file, idx) {
                                     if (!thumbCache.containsKey(idx)) {
-                                        container.pdfEngine.renderPage(file, idx, 180)?.let {
-                                            thumbCache[idx] = it
-                                        }
+                                        container.pdfEngine.renderPage(file, idx, 180)?.let { thumbCache[idx] = it }
                                     }
                                 }
                                 Surface(
@@ -487,9 +740,9 @@ fun PdfViewerScreen(
                                     color = Color.White
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        if (thumb != null) {
+                                        thumb?.let {
                                             Image(
-                                                bitmap = thumb.asImageBitmap(),
+                                                bitmap = it.asImageBitmap(),
                                                 contentDescription = "Page ${idx + 1}",
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier.fillMaxSize()
@@ -582,16 +835,16 @@ fun PdfViewerScreen(
                                     val file = pdfFile ?: return@clickable
                                     ocrBusy = true
                                     scope.launch {
-                                        val bmp = container.pdfEngine.renderPage(file, activePage, 1600)
+                                        val bmp = container.pdfEngine.renderPage(file, activePage, 2000)
                                         val tmp = container.fileStore.newScanFile("pdf_ocr", "jpg")
                                         val text = if (bmp != null) {
                                             runCatching {
                                                 tmp.outputStream().use { out ->
-                                                    bmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                                                    bmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
                                                 }
                                                 bmp.recycle()
                                                 val hindi = container.prefsStore.load().hindiOcrEnabled
-                                                container.ocrEngine.extractText(tmp.absolutePath, hindi)
+                                                container.ocrEngine.extractWithBoxes(tmp.absolutePath, hindi, 0, highPrecision = true).fullText
                                             }.getOrDefault("")
                                         } else ""
                                         tmp.delete()
@@ -619,6 +872,16 @@ fun PdfViewerScreen(
                     }
                 }
             }
+        } else if (editMode && editDirty) {
+            G1PillButton(
+                text = "Save edited PDF (${editEntries.size} pages)",
+                icon = Icons.Rounded.Save,
+                onClick = { showSaveDialog = true },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = G1Spacing.screenMargin, vertical = G1Spacing.md)
+            )
         }
     }
 }
@@ -636,9 +899,7 @@ private fun PdfPageCard(
     val colors = G1Theme.colors
     var bmp by remember(pdfFile, pageIndex) { mutableStateOf(cached) }
     LaunchedEffect(pdfFile, pageIndex, cached) {
-        if (cached != null) {
-            bmp = cached
-        } else {
+        if (cached != null) bmp = cached else {
             val rendered = container.pdfEngine.renderPage(pdfFile, pageIndex, 1240)
             if (rendered != null) {
                 bmp = rendered
@@ -664,33 +925,20 @@ private fun PdfPageCard(
                     bitmap = current.asImageBitmap(),
                     contentDescription = "Page ${pageIndex + 1}",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(ratio)
+                    modifier = Modifier.fillMaxWidth().aspectRatio(ratio)
                 )
             } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(420.dp),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(modifier = Modifier.fillMaxWidth().height(420.dp), contentAlignment = Alignment.Center) {
                     G1LoadingState(label = "PAGE ${pageIndex + 1}")
                 }
             }
         }
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "PAGE ${pageIndex + 1} OF $pageCount",
-                style = G1Type.monoLabel,
-                color = colors.textMuted
-            )
+            Text("PAGE ${pageIndex + 1} OF $pageCount", style = G1Type.monoLabel, color = colors.textMuted)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -707,21 +955,22 @@ private fun PdfPageCard(
 private fun HeaderIconCircle(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     description: String,
+    active: Boolean = false,
     onClick: () -> Unit
 ) {
     val colors = G1Theme.colors
     Surface(
         modifier = Modifier
-            .size(38.dp)
+            .size(36.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         shape = CircleShape,
-        color = colors.cardPrimary,
-        contentColor = colors.onCardPrimary,
-        border = BorderStroke(1.dp, colors.hairlineOnPrimary)
+        color = if (active) colors.cardInverted else colors.cardPrimary,
+        contentColor = if (active) colors.onCardInverted else colors.onCardPrimary,
+        border = BorderStroke(1.dp, if (active) colors.hairlineOnInverted else colors.hairlineOnPrimary)
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = description, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = description, modifier = Modifier.size(17.dp))
         }
     }
 }

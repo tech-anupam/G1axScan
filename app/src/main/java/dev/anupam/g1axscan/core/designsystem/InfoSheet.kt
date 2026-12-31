@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowOutward
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MailOutline
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -104,6 +105,15 @@ fun G1InfoSheet(
                 title = "Paid development",
                 subtitle = G1Links.CONTACT_EMAIL,
                 onClick = { openEmail(context, G1Links.CONTACT_EMAIL) }
+            )
+            LinkRow(
+                icon = Icons.Rounded.Favorite,
+                title = "Support via UPI",
+                subtitle = SUPPORT_UPI_ID,
+                onClick = {
+                    val uri = Uri.parse("upi://pay?pa=$SUPPORT_UPI_ID&pn=Anupam&cu=INR&tn=${Uri.encode("Support G1axScan")}")
+                    runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, uri), "Pay with UPI")) }
+                }
             )
             G1BentoCard(
                 modifier = Modifier.fillMaxWidth(),

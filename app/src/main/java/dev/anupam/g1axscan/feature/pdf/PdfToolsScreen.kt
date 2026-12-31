@@ -83,7 +83,8 @@ import dev.anupam.g1axscan.core.engine.PdfCompressionResult
 import kotlinx.coroutines.launch
 import java.io.File
 
-private enum class PdfToolMode(val label: String) {
+enum class PdfToolMode(val label: String) {
+    TARGET_KB("Target KB"),
     COMPRESS("Compress"),
     IMG_TO_PDF("Images to PDF"),
     MERGE("Merge"),
@@ -101,13 +102,14 @@ private data class PdfPageRow(
 fun PdfToolsScreen(
     container: G1Container,
     onBack: () -> Unit,
-    initialPdfFile: File? = null
+    initialPdfFile: File? = null,
+    initialMode: PdfToolMode = if (initialPdfFile != null) PdfToolMode.COMPRESS else PdfToolMode.TARGET_KB
 ) {
     val context = LocalContext.current
     val colors = G1Theme.colors
     val scope = rememberCoroutineScope()
 
-    var mode by remember { mutableStateOf(PdfToolMode.COMPRESS) }
+    var mode by remember { mutableStateOf(initialMode) }
     var busyLabel by remember { mutableStateOf<String?>(null) }
 
     var pickedPdf by remember { mutableStateOf(initialPdfFile) }
@@ -250,6 +252,14 @@ fun PdfToolsScreen(
             }
 
             when (mode) {
+                PdfToolMode.TARGET_KB -> {
+                    item {
+                        TargetKbCompressorCard(
+                            container = container,
+                            onBusyChange = { busyLabel = it }
+                        )
+                    }
+                }
                 PdfToolMode.COMPRESS -> {
                     item {
                         G1BentoCard(contentPadding = PaddingValues(G1Spacing.cardPaddingLarge)) {

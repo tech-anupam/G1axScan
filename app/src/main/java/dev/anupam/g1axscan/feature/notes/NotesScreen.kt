@@ -63,6 +63,7 @@ import dev.anupam.g1axscan.core.data.FileStore
 import dev.anupam.g1axscan.core.data.FolderEntity
 import dev.anupam.g1axscan.core.data.ItemType
 import dev.anupam.g1axscan.core.data.WorkspaceItemEntity
+import dev.anupam.g1axscan.core.designsystem.AccentRed
 import dev.anupam.g1axscan.core.designsystem.G1AddFolderCard
 import dev.anupam.g1axscan.core.designsystem.G1BentoCard
 import dev.anupam.g1axscan.core.designsystem.G1EmptyState
@@ -624,35 +625,50 @@ fun WorkspaceItemRow(
                     }
                     Spacer(modifier = Modifier.width(4.dp))
                 }
-                Icon(
-                    imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = "Options",
-                    tint = fgMuted,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onOpenMenu)
-                        .padding(9.dp)
-                )
-                DropdownMenu(expanded = expanded, onDismissRequest = onDismissMenu) {
-                    DropdownMenuItem(
-                        leadingIcon = { Icon(Icons.Rounded.PushPin, contentDescription = null) },
-                        text = { Text(if (item.pinned) "Unpin" else "Pin") },
-                        onClick = onTogglePin
+                Box {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Options",
+                        tint = fgMuted,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onOpenMenu)
+                            .padding(9.dp)
                     )
-                    if (item.itemType == ItemType.SCAN && onQuickAddPages != null) {
+                    DropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = onDismissMenu,
+                        containerColor = colors.cardPrimary
+                    ) {
                         DropdownMenuItem(
-                            leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                            text = { Text("Add pages") },
-                            onClick = {
-                                onDismissMenu()
-                                onQuickAddPages()
-                            }
+                            leadingIcon = { Icon(Icons.Rounded.PushPin, contentDescription = null, tint = colors.onCardPrimary) },
+                            text = { Text(if (item.pinned) "Unpin" else "Pin", color = colors.onCardPrimary) },
+                            onClick = onTogglePin
+                        )
+                        if (item.itemType == ItemType.SCAN && onQuickAddPages != null) {
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.onCardPrimary) },
+                                text = { Text("Add pages", color = colors.onCardPrimary) },
+                                onClick = {
+                                    onDismissMenu()
+                                    onQuickAddPages()
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Move to folder", color = colors.onCardPrimary) },
+                            onClick = onMove
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Tags", color = colors.onCardPrimary) },
+                            onClick = onTags
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete", color = AccentRed) },
+                            onClick = onDelete
                         )
                     }
-                    DropdownMenuItem(text = { Text("Move to folder") }, onClick = onMove)
-                    DropdownMenuItem(text = { Text("Tags") }, onClick = onTags)
-                    DropdownMenuItem(text = { Text("Delete") }, onClick = onDelete)
                 }
             }
         }
