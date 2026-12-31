@@ -96,7 +96,7 @@ fun FilesScreen(
         scope.launch {
             val existing = container.repository.getPages(target.id).toMutableList()
             val filter = runCatching { ScanFilter.valueOf(container.prefsStore.load().defaultFilter) }
-                .getOrDefault(ScanFilter.ENHANCE)
+                .getOrDefault(ScanFilter.ORIGINAL)
             uris.forEach { uri ->
                 val imp = container.fileStore.copyUriToImport(uri, "jpg") ?: return@forEach
                 val out = container.fileStore.newScanFile("enh", "jpg")

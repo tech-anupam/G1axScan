@@ -82,7 +82,24 @@ object ImageEnhancer {
     }
 
     fun prepareForOcr(source: Bitmap): Bitmap {
-        return applyFilter(source, ScanFilter.GRAYSCALE, 85)
+        val w = source.width
+        val h = source.height
+        val pixels = IntArray(w * h)
+        source.getPixels(pixels, 0, w, 0, 0, w, h)
+        val bg = estimatePaperSurface(pixels, w, h)
+        val out = IntArray(pixels.size)
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val bgVal = bg[i].coerceAtLeast(48f)
+            val gain = (232f / bgVal).coerceIn(0.85f, 2.4f)
+            val r = clampByte((((p ushr 16) and 0xFF) * gain).roundToInt())
+            val g = clampByte((((p ushr 8) and 0xFF) * gain).roundToInt())
+            val b = clampByte(((p and 0xFF) * gain).roundToInt())
+            out[i] = Color.rgb(r, g, b)
+        }
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        bmp.setPixels(out, 0, w, 0, 0, w, h)
+        return bmp
     }
 
     fun applyFilter(source: Bitmap, filter: ScanFilter, strength: Int): Bitmap {
@@ -101,11 +118,12 @@ object ImageEnhancer {
 
             ScanFilter.NO_SHADOW -> {
                 val paperBg = estimatePaperSurface(pixels, w, h)
-                val mix = 0.55f + 0.45f * s
+                val mix = 0.50f + 0.50f * s
                 for (i in pixels.indices) {
                     val p = pixels[i]
-                    val bgVal = paperBg[i].coerceAtLeast(36f)
-                    val ratio = ((252f / bgVal) * mix + (1f - mix)).coerceIn(0.85f, 4.5f)
+                    val bgVal = paperBg[i].coerceAtLeast(42f)
+                    val target = 248f
+                    val ratio = ((target / bgVal) * mix + (1f - mix)).coerceIn(0.88f, 3.8f)
                     val r = clampByte((((p ushr 16) and 0xFF) * ratio).roundToInt())
                     val g = clampByte((((p ushr 8) and 0xFF) * ratio).roundToInt())
                     val b = clampByte(((p and 0xFF) * ratio).roundToInt())
@@ -115,75 +133,116 @@ object ImageEnhancer {
 
             ScanFilter.ENHANCE -> {
                 val paperBg = estimatePaperSurface(pixels, w, h)
-                val whiteClip = 0.80f - 0.14f * s
-                val contrast = 1.25f + 0.55f * s
-                val satBoost = 1.0f + 0.35f * s
+                val whiteStart = 0.80f - 0.10f * s
+                val whiteEnd = (whiteStart + 0.14f).coerceAtMost(0.99f)
+                val satBoost = 1.0f + 0.45f * s
+                val inkGain = 1.15f + 0.35f * s
                 for (i in pixels.indices) {
                     val p = pixels[i]
-                    val bgVal = paperBg[i].coerceAtLeast(36f)
-                    val rN = (((p ushr 16) and 0xFF) / bgVal).coerceIn(0f, 1.15f)
-                    val gN = (((p ushr 8) and 0xFF) / bgVal).coerceIn(0f, 1.15f)
-                    val bN = ((p and 0xFF) / bgVal).coerceIn(0f, 1.15f)
+                    val bgVal = paperBg[i].coerceAtLeast(44f)
+                    val rN = (((p ushr 16) and 0xFF) / bgVal).coerceIn(0f, 1.10f)
+                    val gN = (((p ushr 8) and 0xFF) / bgVal).coerceIn(0f, 1.10f)
+                    val bN = ((p and 0xFF) / bgVal).coerceIn(0f, 1.10f)
                     val lum = rN * 0.299f + gN * 0.587f + bN * 0.114f
-                    val spread = max(rN, max(gN, bN)) - min(rN, min(gN, bN))
-                    if (lum >= whiteClip && spread < 0.14f) {
-                        out[i] = Color.WHITE
-                    } else {
-                        val mappedLum = ((lum - 0.52f) * contrast + 0.52f).coerceIn(0f, 1f)
-                        val rM = ((rN - lum) * satBoost + mappedLum).coerceIn(0f, 1f)
-                        val gM = ((gN - lum) * satBoost + mappedLum).coerceIn(0f, 1f)
-                        val bM = ((bN - lum) * satBoost + mappedLum).coerceIn(0f, 1f)
-                        val rf = if (rM > 0.88f && spread < 0.12f) 255 else clampByte((rM * 255f).roundToInt())
-                        val gf = if (gM > 0.88f && spread < 0.12f) 255 else clampByte((gM * 255f).roundToInt())
-                        val bf = if (bM > 0.88f && spread < 0.12f) 255 else clampByte((bM * 255f).roundToInt())
-                        out[i] = Color.rgb(rf, gf, bf)
-                    }
+                    val maxC = max(rN, max(gN, bN))
+                    val minC = min(rN, min(gN, bN))
+                    val sat = if (maxC > 0.01f) (maxC - minC) / maxC else 0f
+                    val whiteBlend = if (sat < 0.14f) smoothstep(whiteStart, whiteEnd, lum) else 0f
+                    val centered = ((lum - 0.50f) * inkGain + 0.50f).coerceIn(0f, 1f)
+                    val curved = centered * centered * (3f - 2f * centered)
+                    val finalLum = curved * (1f - whiteBlend) + whiteBlend
+                    val localSat = if (sat > 0.10f) satBoost else 1f - 0.7f * whiteBlend
+                    val rM = ((rN - lum) * localSat + finalLum).coerceIn(0f, 1f)
+                    val gM = ((gN - lum) * localSat + finalLum).coerceIn(0f, 1f)
+                    val bM = ((bN - lum) * localSat + finalLum).coerceIn(0f, 1f)
+                    out[i] = Color.rgb(
+                        clampByte((rM * 255f).roundToInt()),
+                        clampByte((gM * 255f).roundToInt()),
+                        clampByte((bM * 255f).roundToInt())
+                    )
                 }
+                applyNoHaloSharpen(out, w, h, 0.45f + 0.35f * s)
             }
 
             ScanFilter.BW -> {
-                val paperBg = estimatePaperSurface(pixels, w, h)
-                val whitePt = 0.84f - 0.10f * s
-                val blackPt = 0.42f + 0.16f * s
-                val span = (whitePt - blackPt).coerceAtLeast(0.10f)
+                val gray = IntArray(pixels.size)
                 for (i in pixels.indices) {
-                    val p = pixels[i]
-                    val bgVal = paperBg[i].coerceAtLeast(38f)
-                    val norm = luma(p).toFloat() / bgVal
-                    val v = when {
-                        norm >= whitePt -> 255
-                        norm <= blackPt -> 10
-                        else -> {
-                            val t = (norm - blackPt) / span
-                            clampByte((t * t * 245f + 10f).roundToInt())
-                        }
+                    gray[i] = luma(pixels[i])
+                }
+                val stride = w + 1
+                val ii = DoubleArray(stride * (h + 1))
+                val ii2 = DoubleArray(stride * (h + 1))
+                for (y in 0 until h) {
+                    var rowSum = 0.0
+                    var rowSum2 = 0.0
+                    val gOff = y * w
+                    val cOff = (y + 1) * stride
+                    val pOff = y * stride
+                    for (x in 0 until w) {
+                        val v = gray[gOff + x].toDouble()
+                        rowSum += v
+                        rowSum2 += v * v
+                        ii[cOff + x + 1] = ii[pOff + x + 1] + rowSum
+                        ii2[cOff + x + 1] = ii2[pOff + x + 1] + rowSum2
                     }
-                    out[i] = Color.rgb(v, v, v)
+                }
+                val halfWin = max(12, min(w, h) / 48).coerceAtMost(42)
+                val k = 0.14 + 0.22 * s
+                val rRange = 128.0
+                val softBand = 10.0
+                for (y in 0 until h) {
+                    val y0 = max(0, y - halfWin)
+                    val y1 = min(h, y + halfWin + 1)
+                    val o0 = y0 * stride
+                    val o1 = y1 * stride
+                    val rowOff = y * w
+                    for (x in 0 until w) {
+                        val x0 = max(0, x - halfWin)
+                        val x1 = min(w, x + halfWin + 1)
+                        val count = ((x1 - x0) * (y1 - y0)).toDouble()
+                        val sum = ii[o1 + x1] - ii[o0 + x1] - ii[o1 + x0] + ii[o0 + x0]
+                        val sum2 = ii2[o1 + x1] - ii2[o0 + x1] - ii2[o1 + x0] + ii2[o0 + x0]
+                        val mean = sum / count
+                        val variance = (sum2 / count) - mean * mean
+                        val std = kotlin.math.sqrt(if (variance > 0.0) variance else 0.0)
+                        val thresh = mean * (1.0 + k * ((std / rRange) - 1.0))
+                        val gVal = gray[rowOff + x].toDouble()
+                        val v = when {
+                            gVal >= thresh + softBand -> 255
+                            gVal <= thresh - softBand -> 10
+                            else -> {
+                                val t = (gVal - (thresh - softBand)) / (softBand * 2.0)
+                                clampByte((t * 245.0 + 10.0).roundToInt())
+                            }
+                        }
+                        out[rowOff + x] = Color.rgb(v, v, v)
+                    }
                 }
             }
 
             ScanFilter.GRAYSCALE -> {
                 val paperBg = estimatePaperSurface(pixels, w, h)
-                val whitePt = 0.88f - 0.08f * s
-                val blackPt = 0.20f + 0.12f * s
-                val span = (whitePt - blackPt).coerceAtLeast(0.15f)
+                val wStart = 0.82f - 0.10f * s
+                val wEnd = (wStart + 0.14f).coerceAtMost(0.98f)
                 for (i in pixels.indices) {
-                    val p = pixels[i]
-                    val bgVal = paperBg[i].coerceAtLeast(38f)
-                    val norm = luma(p).toFloat() / bgVal
-                    val t = ((norm - blackPt) / span).coerceIn(0f, 1f)
-                    val v = clampByte((t * 255f).roundToInt())
+                    val bgVal = paperBg[i].coerceAtLeast(42f)
+                    val norm = (luma(pixels[i]).toFloat() / bgVal).coerceIn(0f, 1.05f)
+                    val whiteBlend = smoothstep(wStart, wEnd, norm)
+                    val boosted = ((norm - 0.45f) * (1.20f + 0.25f * s) + 0.45f).coerceIn(0f, 1f)
+                    val finalV = boosted * (1f - whiteBlend) + whiteBlend
+                    val v = clampByte((finalV * 255f).roundToInt())
                     out[i] = Color.rgb(v, v, v)
                 }
+                applyNoHaloSharpen(out, w, h, 0.35f + 0.25f * s)
             }
 
             ScanFilter.LIGHTEN -> {
                 val paperBg = estimatePaperSurface(pixels, w, h)
-                val gamma = 0.85f - 0.30f * s
+                val gamma = 0.84f - 0.28f * s
                 for (i in pixels.indices) {
                     val p = pixels[i]
                     val bgVal = paperBg[i].coerceAtLeast(48f)
-                    val boost = ((250f / bgVal) * 0.55f + 0.45f).coerceIn(1f, 2.8f)
+                    val boost = ((248f / bgVal) * 0.50f + 0.50f).coerceIn(1f, 2.6f)
                     val r = clampByte(((((p ushr 16) and 0xFF) * boost / 255f).coerceIn(0f, 1f).pow(gamma) * 255f).roundToInt())
                     val g = clampByte(((((p ushr 8) and 0xFF) * boost / 255f).coerceIn(0f, 1f).pow(gamma) * 255f).roundToInt())
                     val b = clampByte((((p and 0xFF) * boost / 255f).coerceIn(0f, 1f).pow(gamma) * 255f).roundToInt())
@@ -194,11 +253,10 @@ object ImageEnhancer {
             ScanFilter.INVERT -> {
                 val paperBg = estimatePaperSurface(pixels, w, h)
                 for (i in pixels.indices) {
-                    val p = pixels[i]
-                    val bgVal = paperBg[i].coerceAtLeast(40f)
-                    val norm = (luma(p).toFloat() / bgVal).coerceIn(0f, 1f)
+                    val bgVal = paperBg[i].coerceAtLeast(42f)
+                    val norm = (luma(pixels[i]).toFloat() / bgVal).coerceIn(0f, 1f)
                     val inv = clampByte(((1f - norm) * 255f).roundToInt())
-                    val tint = if (inv > 190) 248 else if (inv < 45) 14 else inv
+                    val tint = if (inv > 195) 248 else if (inv < 40) 14 else inv
                     out[i] = Color.rgb(tint, tint, tint)
                 }
             }
@@ -212,10 +270,11 @@ object ImageEnhancer {
         sourcePath: String,
         destFile: File,
         normalizedCorners: List<PointF>,
-        rotationDeg: Int = 0
+        rotationDeg: Int = 0,
+        fitA4: Boolean = false
     ): File = withContext(Dispatchers.Default) {
         require(normalizedCorners.size == 4)
-        val base = decodeNormalized(sourcePath, 2400)
+        val base = decodeNormalized(sourcePath, 2600)
             ?: throw IllegalStateException("Cannot decode image for crop")
         val rotated = if (rotationDeg % 360 != 0) {
             val m = Matrix().apply { postRotate((rotationDeg % 360).toFloat()) }
@@ -232,26 +291,44 @@ object ImageEnhancer {
         val br = PointF(normalizedCorners[2].x * w, normalizedCorners[2].y * h)
         val bl = PointF(normalizedCorners[3].x * w, normalizedCorners[3].y * h)
 
-        val outW = max(hypot(tr.x - tl.x, tr.y - tl.y), hypot(br.x - bl.x, br.y - bl.y)).roundToInt().coerceIn(200, 2400)
-        val outH = max(hypot(bl.x - tl.x, bl.y - tl.y), hypot(br.x - tr.x, br.y - tr.y)).roundToInt().coerceIn(200, 3200)
+        val estW = max(hypot(tr.x - tl.x, tr.y - tl.y), hypot(br.x - bl.x, br.y - bl.y)).roundToInt().coerceIn(240, 2480)
+        val estH = max(hypot(bl.x - tl.x, bl.y - tl.y), hypot(br.x - tr.x, br.y - tr.y)).roundToInt().coerceIn(240, 3508)
 
         val src = floatArrayOf(tl.x, tl.y, tr.x, tr.y, br.x, br.y, bl.x, bl.y)
-        val dst = floatArrayOf(0f, 0f, outW.toFloat(), 0f, outW.toFloat(), outH.toFloat(), 0f, outH.toFloat())
+        val dst = floatArrayOf(0f, 0f, estW.toFloat(), 0f, estW.toFloat(), estH.toFloat(), 0f, estH.toFloat())
         val matrix = Matrix()
         val ok = matrix.setPolyToPoly(src, 0, dst, 0, 4)
 
-        val warped = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val warped = Bitmap.createBitmap(estW, estH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(warped)
         canvas.drawColor(Color.WHITE)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         if (ok) {
             canvas.drawBitmap(rotated, matrix, paint)
         } else {
-            canvas.drawBitmap(rotated, null, RectF(0f, 0f, outW.toFloat(), outH.toFloat()), paint)
+            canvas.drawBitmap(rotated, null, RectF(0f, 0f, estW.toFloat(), estH.toFloat()), paint)
         }
         rotated.recycle()
-        saveJpeg(warped, destFile, 94)
-        warped.recycle()
+        val finalBmp = if (fitA4) {
+            val isLandscape = estW > estH
+            val targetW = if (isLandscape) 2480 else 1754
+            val targetH = if (isLandscape) 1754 else 2480
+            val a4 = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+            val c = Canvas(a4)
+            c.drawColor(Color.WHITE)
+            val s = min(targetW.toFloat() / estW, targetH.toFloat() / estH)
+            val dw = estW * s
+            val dh = estH * s
+            val dx = (targetW - dw) / 2f
+            val dy = (targetH - dh) / 2f
+            c.drawBitmap(warped, null, RectF(dx, dy, dx + dw, dy + dh), paint)
+            warped.recycle()
+            a4
+        } else {
+            warped
+        }
+        saveJpeg(finalBmp, destFile, 95)
+        finalBmp.recycle()
         destFile
     }
 
@@ -607,7 +684,7 @@ object ImageEnhancer {
                 small[sy * sw + sx] = luma(pixels[rowOff + x]).toFloat()
             }
         }
-        val dilR = max(2, min(sw, sh) / 26)
+        val dilR = max(4, min(sw, sh) / 13)
         val dilH = FloatArray(sw * sh)
         for (sy in 0 until sh) {
             val off = sy * sw
@@ -635,7 +712,7 @@ object ImageEnhancer {
                 dil[sy * sw + sx] = mx
             }
         }
-        val blurR = max(3, min(sw, sh) / 18)
+        val blurR = max(4, min(sw, sh) / 14)
         val bH = FloatArray(sw * sh)
         for (sy in 0 until sh) {
             var sum = 0f
@@ -713,6 +790,43 @@ object ImageEnhancer {
                 else -> 0
             }
         }.getOrDefault(0)
+    }
+
+    private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+        val span = (edge1 - edge0).coerceAtLeast(1e-4f)
+        val t = ((x - edge0) / span).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    private fun applyNoHaloSharpen(pixels: IntArray, w: Int, h: Int, amount: Float) {
+        if (w < 3 || h < 3 || amount <= 0.01f) return
+        val lum = IntArray(pixels.size)
+        for (i in pixels.indices) {
+            lum[i] = luma(pixels[i])
+        }
+        val copy = pixels.copyOf()
+        for (y in 1 until h - 1) {
+            val row = y * w
+            val up = row - w
+            val dn = row + w
+            for (x in 1 until w - 1) {
+                val idx = row + x
+                val blur = (
+                    lum[up + x - 1] + 2 * lum[up + x] + lum[up + x + 1] +
+                        2 * lum[row + x - 1] + 4 * lum[idx] + 2 * lum[row + x + 1] +
+                        lum[dn + x - 1] + 2 * lum[dn + x] + lum[dn + x + 1]
+                    ) shr 4
+                val diff = lum[idx] - blur
+                if (abs(diff) < 6) continue
+                val delta = (diff * amount).coerceIn(-38f, 12f).roundToInt()
+                val p = copy[idx]
+                pixels[idx] = Color.rgb(
+                    clampByte(((p ushr 16) and 0xFF) + delta),
+                    clampByte(((p ushr 8) and 0xFF) + delta),
+                    clampByte((p and 0xFF) + delta)
+                )
+            }
+        }
     }
 
     private fun luma(pixel: Int): Int {

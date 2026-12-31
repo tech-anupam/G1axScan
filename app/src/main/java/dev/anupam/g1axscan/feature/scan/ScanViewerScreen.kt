@@ -131,7 +131,8 @@ fun ScanViewerScreen(
     onBack: () -> Unit,
     onSendTextToNote: (String, String) -> Unit,
     onSendTextToDoc: (String, String) -> Unit,
-    onSendImagesToAi: (List<String>, String) -> Unit
+    onSendImagesToAi: (List<String>, String) -> Unit,
+    initialOpenFilters: Boolean = false
 ) {
     val context = LocalContext.current
     val colors = G1Theme.colors
@@ -142,7 +143,7 @@ fun ScanViewerScreen(
     var selectedIdx by remember { mutableIntStateOf(0) }
     var gridMode by remember { mutableStateOf(false) }
     val selectedPageIds = remember { androidx.compose.runtime.mutableStateListOf<String>() }
-    var showFilterDrawer by remember { mutableStateOf(false) }
+    var showFilterDrawer by remember { mutableStateOf(initialOpenFilters) }
     var showOcrSheet by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
     var showMoreSheet by remember { mutableStateOf(false) }
@@ -197,7 +198,7 @@ fun ScanViewerScreen(
         ocrWords = emptyList()
     }
 
-    LaunchedEffect(lensMode, activePage?.processedPath) {
+    LaunchedEffect(lensMode, activePage?.originalPath, activePage?.processedPath, activePage?.rotationDeg) {
         if (!lensMode) {
             selectedWordIndices.clear()
             return@LaunchedEffect
@@ -207,7 +208,8 @@ fun ScanViewerScreen(
         busyLabel = "DETECTING TEXT"
         runCatching {
             val includeHi = container.prefsStore.load().hindiOcrEnabled
-            container.ocrEngine.extractWithBoxes(target.processedPath, includeHi)
+            val ocrSrc = if (File(target.originalPath).exists()) target.originalPath else target.processedPath
+            container.ocrEngine.extractWithBoxes(ocrSrc, includeHi, target.rotationDeg)
         }.onSuccess { res ->
             ocrWords = res.words
             ocrOutput = res.fullText
@@ -372,7 +374,8 @@ fun ScanViewerScreen(
                             busyLabel = "READING TEXT"
                             scope.launch {
                                 val includeHi = container.prefsStore.load().hindiOcrEnabled
-                                val txt = runCatching { container.ocrEngine.extractText(target.processedPath, includeHi) }
+                                val ocrSrc = if (File(target.originalPath).exists()) target.originalPath else target.processedPath
+                                val txt = runCatching { container.ocrEngine.extractText(ocrSrc, includeHi, target.rotationDeg) }
                                     .getOrElse { "OCR error: ${it.message}" }
                                 ocrOutput = txt
                                 val updated = pages.map { if (it.id == target.id) it.copy(ocrText = txt) else it }
@@ -390,7 +393,8 @@ fun ScanViewerScreen(
                             scope.launch {
                                 val includeHi = container.prefsStore.load().hindiOcrEnabled
                                 val updated = pages.map { p ->
-                                    val txt = runCatching { container.ocrEngine.extractText(p.processedPath, includeHi) }.getOrDefault("")
+                                    val ocrSrc = if (File(p.originalPath).exists()) p.originalPath else p.processedPath
+                                    val txt = runCatching { container.ocrEngine.extractText(ocrSrc, includeHi, p.rotationDeg) }.getOrDefault("")
                                     p.copy(ocrText = txt)
                                 }
                                 ocrOutput = updated.map { it.ocrText.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")

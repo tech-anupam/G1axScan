@@ -83,6 +83,7 @@ fun CropScreen(
     val colors = G1Theme.colors
     val scope = rememberCoroutineScope()
     var rotation by remember { mutableIntStateOf(initialRotation) }
+    var fitA4 by remember { mutableStateOf(true) }
     var previewBmp by remember { mutableStateOf<Bitmap?>(null) }
     var detecting by remember { mutableStateOf(false) }
     var processing by remember { mutableStateOf(false) }
@@ -176,7 +177,8 @@ fun CropScreen(
                                     sourcePath = imagePath,
                                     destFile = destFile,
                                     normalizedCorners = corners.map { PointF(it.x, it.y) },
-                                    rotationDeg = rotation
+                                    rotationDeg = rotation,
+                                    fitA4 = fitA4
                                 )
                             }.onSuccess { out ->
                                 onCropped(out, 0)
@@ -360,6 +362,26 @@ fun CropScreen(
                     corners[1] = PointF(1f, 0f)
                     corners[2] = PointF(1f, 1f)
                     corners[3] = PointF(0f, 1f)
+                }
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(G1Radius.md))
+                        .background(if (fitA4) Color(0xFFF2F2EF) else Color.Transparent)
+                        .clickable { fitA4 = !fitA4 }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "A4",
+                        style = G1Type.title,
+                        color = if (fitA4) Color(0xFF101011) else Color(0xFFF2F2EF)
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (fitA4) "On" else "Free",
+                        style = G1Type.label,
+                        color = if (fitA4) Color(0xFF444448) else Color(0xFFD0D0CC)
+                    )
                 }
             }
         }

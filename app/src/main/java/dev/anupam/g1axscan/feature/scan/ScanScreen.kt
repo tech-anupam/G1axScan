@@ -16,6 +16,7 @@ import android.net.Uri
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
@@ -103,6 +104,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -113,10 +115,12 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import dev.anupam.g1axscan.G1Container
+import dev.anupam.g1axscan.core.data.ScanDraft
 import dev.anupam.g1axscan.core.data.ScanPageEntity
 import dev.anupam.g1axscan.core.designsystem.AccentRed
 import dev.anupam.g1axscan.core.designsystem.G1BentoCard
 import dev.anupam.g1axscan.core.designsystem.G1CutoutScannerOverlay
+import dev.anupam.g1axscan.core.designsystem.G1DottedDivider
 import dev.anupam.g1axscan.core.designsystem.G1EmptyState
 import dev.anupam.g1axscan.core.designsystem.G1LoadingState
 import dev.anupam.g1axscan.core.designsystem.G1PillButton
@@ -142,7 +146,7 @@ fun ScanScreen(
     initialMode: ScanCaptureMode,
     targetFolderId: String?,
     onClose: () -> Unit,
-    onScanCreated: (String) -> Unit,
+    onScanCreated: (String, Boolean) -> Unit,
     onCreateNoteFromText: (String, String) -> Unit
 ) {
     val context = LocalContext.current
@@ -162,9 +166,12 @@ fun ScanScreen(
     var docFilter by remember {
         mutableStateOf(
             runCatching { ScanFilter.valueOf(container.prefsStore.load().defaultFilter) }
-                .getOrDefault(ScanFilter.ENHANCE)
+                .getOrDefault(ScanFilter.ORIGINAL)
         )
     }
+    var showFilterStrip by remember { mutableStateOf(false) }
+    var showExitConfirm by remember { mutableStateOf(false) }
+    var savedDraft by remember { mutableStateOf(container.scanDraftStore.load()) }
     var idSideBySide by remember { mutableStateOf(false) }
     var idFrontPath by remember { mutableStateOf<String?>(null) }
     var showAllModes by remember { mutableStateOf(false) }
@@ -175,6 +182,37 @@ fun ScanScreen(
     var pendingCropRaw by remember { mutableStateOf<File?>(null) }
     var lastThumb by remember { mutableStateOf<Bitmap?>(null) }
     val batchDraft = remember { mutableStateListOf<ScanPageEntity>() }
+
+    fun saveCurrentDraft() {
+        container.scanDraftStore.save(
+            ScanDraft(
+                mode = mode.name,
+                pendingRawPath = pendingCropRaw?.absolutePath,
+                idFrontPath = idFrontPath,
+                batchPages = batchDraft.toList()
+            )
+        )
+    }
+
+    fun requestClose() {
+        if (batchDraft.isNotEmpty() || idFrontPath != null || pendingCropRaw != null) {
+            showExitConfirm = true
+        } else {
+            onClose()
+        }
+    }
+
+    BackHandler {
+        when {
+            showFilterStrip -> showFilterStrip = false
+            pendingCropRaw != null -> {
+                saveCurrentDraft()
+                pendingCropRaw = null
+                Toast.makeText(context, "Captured photo saved in draft", Toast.LENGTH_SHORT).show()
+            }
+            else -> requestClose()
+        }
+    }
 
     var cameraRef by remember { mutableStateOf<Camera?>(null) }
     var imageCaptureRef by remember { mutableStateOf<ImageCapture?>(null) }
@@ -254,7 +292,7 @@ fun ScanScreen(
                     capturing = false
                     if (created.isNotEmpty()) {
                         val item = container.repository.createScanItem("Document scan", targetFolderId, created)
-                        onScanCreated(item.id)
+                        onScanCreated(item.id, true)
                     }
                 }
             }
@@ -290,7 +328,7 @@ fun ScanScreen(
                 capturing = false
                 if (created.isNotEmpty()) {
                     val item = container.repository.createScanItem("Imported scan", targetFolderId, created)
-                    onScanCreated(item.id)
+                    onScanCreated(item.id, true)
                 }
             }
         }
@@ -342,10 +380,15 @@ fun ScanScreen(
         if (batchDraft.isEmpty()) return
         val snapshot = batchDraft.toList()
         batchDraft.clear()
-        scope.launch {
-            val title = if (mode == ScanCaptureMode.BOOK) "Book scan" else "Document scan"
+        container.scanDraftStore.clear()
+        savedDraft = null
+        val isBook = mode == ScanCaptureMode.BOOK
+        container.appScope.launch {
+            val title = if (isBook) "Book scan" else "Document scan"
             val item = container.repository.createScanItem(title, targetFolderId, snapshot)
-            onScanCreated(item.id)
+            withContext(Dispatchers.Main) {
+                onScanCreated(item.id, true)
+            }
         }
     }
 
@@ -362,14 +405,20 @@ fun ScanScreen(
             ContextCompat.getMainExecutor(context),
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                    scope.launch {
+                    container.appScope.launch {
                         try {
                             when (mode) {
                                 ScanCaptureMode.SINGLE -> {
-                                    pendingCropRaw = rawFile
+                                    container.scanDraftStore.save(
+                                        ScanDraft(mode = mode.name, pendingRawPath = rawFile.absolutePath)
+                                    )
+                                    withContext(Dispatchers.Main) {
+                                        pendingCropRaw = rawFile
+                                        savedDraft = container.scanDraftStore.load()
+                                    }
                                 }
                                 ScanCaptureMode.BATCH -> {
-                                    val base = ImageEnhancer.decodeNormalized(rawFile.absolutePath, 2000)
+                                    val base = ImageEnhancer.decodeNormalized(rawFile.absolutePath, 2200)
                                     val srcFile = if (base != null) {
                                         val quad = ImageEnhancer.detectDocumentBounds(base)
                                         base.recycle()
@@ -377,28 +426,34 @@ fun ScanScreen(
                                             quad[2].x < 0.97f || quad[2].y < 0.97f
                                         if (hasMargin) {
                                             val autoOut = container.fileStore.newScanFile("acrop", "jpg")
-                                            ImageEnhancer.warpPerspective(rawFile.absolutePath, autoOut, quad, 0)
+                                            ImageEnhancer.warpPerspective(rawFile.absolutePath, autoOut, quad, 0, fitA4 = true)
                                         } else rawFile
                                     } else rawFile
                                     val processed = container.fileStore.newScanFile("enh", "jpg")
-                                    ImageEnhancer.applyFilterToFile(srcFile.absolutePath, processed, docFilter, 78, 0)
-                                    batchDraft.add(
-                                        ScanPageEntity(
-                                            id = UUID.randomUUID().toString(),
-                                            itemId = "",
-                                            orderIndex = batchDraft.size,
-                                            originalPath = srcFile.absolutePath,
-                                            processedPath = processed.absolutePath,
-                                            filterName = docFilter.name,
-                                            filterStrength = 78
+                                    ImageEnhancer.applyFilterToFile(srcFile.absolutePath, processed, docFilter, 76, 0)
+                                    withContext(Dispatchers.Main) {
+                                        batchDraft.add(
+                                            ScanPageEntity(
+                                                id = UUID.randomUUID().toString(),
+                                                itemId = "",
+                                                orderIndex = batchDraft.size,
+                                                originalPath = srcFile.absolutePath,
+                                                processedPath = processed.absolutePath,
+                                                filterName = docFilter.name,
+                                                filterStrength = 76
+                                            )
                                         )
-                                    )
+                                        saveCurrentDraft()
+                                    }
                                 }
                                 ScanCaptureMode.ID_CARD -> {
                                     val front = idFrontPath
                                     if (front == null) {
-                                        idFrontPath = rawFile.absolutePath
-                                        Toast.makeText(context, "Front saved. Flip card and snap back.", Toast.LENGTH_SHORT).show()
+                                        withContext(Dispatchers.Main) {
+                                            idFrontPath = rawFile.absolutePath
+                                            saveCurrentDraft()
+                                            Toast.makeText(context, "Front saved. Flip card and snap back.", Toast.LENGTH_SHORT).show()
+                                        }
                                     } else {
                                         val composite = container.fileStore.newScanFile("idcard", "jpg")
                                         ImageEnhancer.composeIdCard(front, rawFile.absolutePath, composite, idSideBySide)
@@ -411,38 +466,51 @@ fun ScanScreen(
                                             filterName = ScanFilter.ORIGINAL.name,
                                             filterStrength = 70
                                         )
-                                        idFrontPath = null
+                                        container.scanDraftStore.clear()
                                         val item = container.repository.createScanItem("ID Card", targetFolderId, listOf(page))
-                                        onScanCreated(item.id)
+                                        withContext(Dispatchers.Main) {
+                                            idFrontPath = null
+                                            savedDraft = null
+                                            onScanCreated(item.id, false)
+                                        }
                                     }
                                 }
                                 ScanCaptureMode.BOOK -> {
                                     val left = container.fileStore.newScanFile("book_a", "jpg")
                                     val right = container.fileStore.newScanFile("book_b", "jpg")
                                     ImageEnhancer.splitBookSpread(rawFile.absolutePath, left, right)
+                                    val added = mutableListOf<ScanPageEntity>()
                                     listOf(left, right).forEach { f ->
                                         val enhanced = container.fileStore.newScanFile("book_enh", "jpg")
-                                        ImageEnhancer.applyFilterToFile(f.absolutePath, enhanced, docFilter, 78, 0)
-                                        batchDraft.add(
+                                        ImageEnhancer.applyFilterToFile(f.absolutePath, enhanced, docFilter, 76, 0)
+                                        added.add(
                                             ScanPageEntity(
                                                 id = UUID.randomUUID().toString(),
                                                 itemId = "",
-                                                orderIndex = batchDraft.size,
+                                                orderIndex = batchDraft.size + added.size,
                                                 originalPath = f.absolutePath,
                                                 processedPath = enhanced.absolutePath,
                                                 filterName = docFilter.name,
-                                                filterStrength = 78
+                                                filterStrength = 76
                                             )
                                         )
                                     }
-                                    Toast.makeText(context, "Added 2 book pages (${batchDraft.size})", Toast.LENGTH_SHORT).show()
+                                    withContext(Dispatchers.Main) {
+                                        batchDraft.addAll(added)
+                                        saveCurrentDraft()
+                                        Toast.makeText(context, "Added 2 book pages (${batchDraft.size})", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                                 ScanCaptureMode.QR -> Unit
                             }
                         } catch (e: Exception) {
-                            Toast.makeText(context, e.message ?: "Capture failed", Toast.LENGTH_SHORT).show()
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(context, e.message ?: "Capture failed", Toast.LENGTH_SHORT).show()
+                            }
                         } finally {
-                            capturing = false
+                            withContext(Dispatchers.Main) {
+                                capturing = false
+                            }
                         }
                     }
                 }
@@ -462,14 +530,19 @@ fun ScanScreen(
             imagePath = pendingRaw.absolutePath,
             initialRotation = 0,
             destFile = destCrop,
-            onCancel = { pendingCropRaw = null },
+            onCancel = {
+                saveCurrentDraft()
+                pendingCropRaw = null
+                savedDraft = container.scanDraftStore.load()
+                Toast.makeText(context, "Photo kept in draft", Toast.LENGTH_SHORT).show()
+            },
             onCropped = { croppedFile, rot ->
                 pendingCropRaw = null
                 capturing = true
-                scope.launch {
+                container.appScope.launch {
                     val processed = container.fileStore.newScanFile("enh", "jpg")
                     runCatching {
-                        ImageEnhancer.applyFilterToFile(croppedFile.absolutePath, processed, docFilter, 78, rot)
+                        ImageEnhancer.applyFilterToFile(croppedFile.absolutePath, processed, docFilter, 76, rot)
                     }.onSuccess { out ->
                         val page = ScanPageEntity(
                             id = UUID.randomUUID().toString(),
@@ -478,18 +551,75 @@ fun ScanScreen(
                             originalPath = croppedFile.absolutePath,
                             processedPath = out.absolutePath,
                             filterName = docFilter.name,
-                            filterStrength = 78
+                            filterStrength = 76
                         )
+                        container.scanDraftStore.clear()
                         val item = container.repository.createScanItem("Document scan", targetFolderId, listOf(page))
-                        onScanCreated(item.id)
+                        withContext(Dispatchers.Main) {
+                            savedDraft = null
+                            onScanCreated(item.id, true)
+                        }
                     }.onFailure { err ->
-                        Toast.makeText(context, err.message ?: "Filter failed", Toast.LENGTH_SHORT).show()
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(context, err.message ?: "Filter failed", Toast.LENGTH_SHORT).show()
+                        }
                     }
-                    capturing = false
+                    withContext(Dispatchers.Main) {
+                        capturing = false
+                    }
                 }
             }
         )
         return
+    }
+
+    if (showExitConfirm) {
+        Dialog(onDismissRequest = { showExitConfirm = false }) {
+            G1BentoCard(contentPadding = PaddingValues(20.dp)) {
+                Text("Unsaved scan draft", style = G1Type.displayCard)
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    "Keep your captured pages safe in the background so you can resume anytime.",
+                    style = G1Type.caption
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                G1DottedDivider()
+                Spacer(modifier = Modifier.height(12.dp))
+                G1PillButton(
+                    text = "Save draft & exit",
+                    inverted = true,
+                    onClick = {
+                        saveCurrentDraft()
+                        showExitConfirm = false
+                        onClose()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    G1PillButton(
+                        text = "Discard",
+                        inverted = false,
+                        onClick = {
+                            batchDraft.clear()
+                            idFrontPath = null
+                            pendingCropRaw = null
+                            container.scanDraftStore.clear()
+                            savedDraft = null
+                            showExitConfirm = false
+                            onClose()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    G1PillButton(
+                        text = "Keep scanning",
+                        inverted = false,
+                        onClick = { showExitConfirm = false },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
     }
 
     Box(
@@ -735,56 +865,131 @@ fun ScanScreen(
                 Box(modifier = Modifier.fillMaxSize().background(Color(0x88FFFFFF)))
             }
 
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0x88000000))
+                    .background(Color(0x99000000))
                     .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                CamTopIcon(Icons.Rounded.Close, "Close", onClick = onClose)
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    if (mode != ScanCaptureMode.QR) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color(0xD91A1A1C),
-                            border = BorderStroke(1.dp, Color(0x33FFFFFF)),
-                            modifier = Modifier.clip(CircleShape).clickable {
-                                val next = when (docFilter) {
-                                    ScanFilter.ENHANCE -> ScanFilter.BW
-                                    ScanFilter.BW -> ScanFilter.NO_SHADOW
-                                    ScanFilter.NO_SHADOW -> ScanFilter.ORIGINAL
-                                    else -> ScanFilter.ENHANCE
+                    CamTopIcon(Icons.Rounded.Close, "Close", onClick = { requestClose() })
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (mode != ScanCaptureMode.QR) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (showFilterStrip) Color(0xFFF5F5F2) else Color(0xD91A1A1C),
+                                border = BorderStroke(1.dp, Color(0x33FFFFFF)),
+                                modifier = Modifier.clip(CircleShape).clickable {
+                                    showFilterStrip = !showFilterStrip
                                 }
-                                docFilter = next
-                                val cur = container.prefsStore.load()
-                                container.prefsStore.save(cur.copy(defaultFilter = next.name))
+                            ) {
+                                Text(
+                                    text = "Filter: ${docFilter.label}",
+                                    style = G1Type.monoLabel,
+                                    color = if (showFilterStrip) Color(0xFF101011) else Color(0xFFF2F2EF),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                )
                             }
-                        ) {
-                            Text(
-                                text = docFilter.label,
-                                style = G1Type.monoLabel,
-                                color = Color(0xFFF2F2EF),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
+                        }
+                        CamTopIcon(
+                            if (flashOn) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
+                            "Flash",
+                            active = flashOn
+                        ) { flashOn = !flashOn }
+                        if (mode != ScanCaptureMode.QR) {
+                            CamTopIcon(
+                                if (gridOn) Icons.Rounded.GridOn else Icons.Rounded.GridOff,
+                                "Grid",
+                                active = gridOn
+                            ) { gridOn = !gridOn }
                         }
                     }
-                    CamTopIcon(
-                        if (flashOn) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
-                        "Flash",
-                        active = flashOn
-                    ) { flashOn = !flashOn }
-                    if (mode != ScanCaptureMode.QR) {
-                        CamTopIcon(
-                            if (gridOn) Icons.Rounded.GridOn else Icons.Rounded.GridOff,
-                            "Grid",
-                            active = gridOn
-                        ) { gridOn = !gridOn }
+                }
+                androidx.compose.animation.AnimatedVisibility(visible = showFilterStrip && mode != ScanCaptureMode.QR) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            ScanFilter.ORIGINAL,
+                            ScanFilter.ENHANCE,
+                            ScanFilter.BW,
+                            ScanFilter.NO_SHADOW,
+                            ScanFilter.GRAYSCALE,
+                            ScanFilter.LIGHTEN
+                        ).forEach { f ->
+                            val selected = docFilter == f
+                            Surface(
+                                shape = CircleShape,
+                                color = if (selected) Color(0xFFF5F5F2) else Color(0xCC222226),
+                                border = BorderStroke(1.dp, if (selected) Color.Transparent else Color(0x33FFFFFF)),
+                                modifier = Modifier.clip(CircleShape).clickable {
+                                    docFilter = f
+                                    val cur = container.prefsStore.load()
+                                    container.prefsStore.save(cur.copy(defaultFilter = f.name))
+                                    showFilterStrip = false
+                                }
+                            ) {
+                                Text(
+                                    text = f.label,
+                                    style = G1Type.monoLabel,
+                                    color = if (selected) Color(0xFF101011) else Color(0xFFF2F2EF),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                val draft = savedDraft
+                if (draft != null && batchDraft.isEmpty() && idFrontPath == null && pendingCropRaw == null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+                            .clip(RoundedCornerShape(G1Radius.pill))
+                            .background(Color(0xE618181A))
+                            .border(1.dp, AccentRed, RoundedCornerShape(G1Radius.pill))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Resume draft (${draft.count})",
+                            style = G1Type.monoLabel,
+                            color = Color(0xFFF5F5F2),
+                            modifier = Modifier.weight(1f).clickable {
+                                mode = runCatching { ScanCaptureMode.valueOf(draft.mode) }.getOrDefault(ScanCaptureMode.SINGLE)
+                                batchDraft.clear()
+                                batchDraft.addAll(draft.batchPages)
+                                idFrontPath = draft.idFrontPath
+                                draft.pendingRawPath?.let { p ->
+                                    val f = File(p)
+                                    if (f.exists()) pendingCropRaw = f
+                                }
+                                savedDraft = null
+                            }
+                        )
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Discard draft",
+                            tint = AccentRed,
+                            modifier = Modifier.size(18.dp).clickable {
+                                container.scanDraftStore.clear()
+                                savedDraft = null
+                            }
+                        )
                     }
                 }
             }
@@ -859,6 +1064,7 @@ fun ScanScreen(
                                 val removed = batchDraft.removeAt(batchDraft.lastIndex)
                                 File(removed.originalPath).delete()
                                 File(removed.processedPath).delete()
+                                saveCurrentDraft()
                             }
                         } else {
                             CamBottomAction(Icons.Rounded.GridView, "All modes") {

@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 private sealed interface OverlayRoute {
-    data class ScanViewer(val itemId: String) : OverlayRoute
+    data class ScanViewer(val itemId: String, val openFilters: Boolean = false) : OverlayRoute
     data class PdfViewer(val itemId: String) : OverlayRoute
     data class NoteEditor(val itemId: String) : OverlayRoute
     data class DocEditor(val itemId: String) : OverlayRoute
@@ -113,7 +113,8 @@ fun G1RootShell(
                     onBack = { overlay = null },
                     onSendTextToNote = { t, b -> createAndOpenNote(t, b, null) },
                     onSendTextToDoc = { t, b -> createAndOpenDoc(t, b, null) },
-                    onSendImagesToAi = { imgs, prompt -> overlay = OverlayRoute.AiStudy(imgs, prompt) }
+                    onSendImagesToAi = { imgs, prompt -> overlay = OverlayRoute.AiStudy(imgs, prompt) },
+                    initialOpenFilters = activeOverlay.openFilters
                 )
                 is OverlayRoute.PdfViewer -> PdfViewerScreen(
                     itemId = activeOverlay.itemId,
@@ -205,8 +206,8 @@ fun G1RootShell(
                             initialMode = scanMode,
                             targetFolderId = scanTargetFolder,
                             onClose = { currentTab = G1Destination.HOME },
-                            onScanCreated = { id ->
-                                overlay = OverlayRoute.ScanViewer(id)
+                            onScanCreated = { id, openFilters ->
+                                overlay = OverlayRoute.ScanViewer(id, openFilters)
                             },
                             onCreateNoteFromText = { t, b ->
                                 createAndOpenNote(t, b, scanTargetFolder)
