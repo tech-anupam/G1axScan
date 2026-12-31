@@ -2,14 +2,14 @@
 
 # G1axScan
 
-**A clean, fast, offline-first Android scanner for documents, ID cards, books, QR codes, PDFs, notes, docs, and sheets.**
+**Free, offline, no watermarks, no ads, no login.**
 
-No watermarks. No sign-in. No ads. No forced cloud.
+Scan documents, ID cards, books, QR codes, PDFs, signatures, notes, docs, and sheets.
 
 <p>
+  <a href="https://github.com/tech-anupam/G1axScan/releases/latest"><img alt="Download APK" src="https://img.shields.io/badge/Download-v1.0.0%20APK-D71921?style=for-the-badge&logo=android&logoColor=white" /></a>
   <a href="https://github.com/tech-anupam/G1axScan"><img alt="GitHub Repo" src="https://img.shields.io/badge/GitHub-tech--anupam%2FG1axScan-111112?style=for-the-badge&logo=github&logoColor=white" /></a>
   <a href="https://anupambuilds.store"><img alt="Portfolio" src="https://img.shields.io/badge/Portfolio-anupambuilds.store-ECECE8?style=for-the-badge&labelColor=111112" /></a>
-  <a href="mailto:techwithanupam@gmail.com"><img alt="Custom Development" src="https://img.shields.io/badge/Hire%20Me-techwithanupam%40gmail.com-D71921?style=for-the-badge&logo=gmail&logoColor=white" /></a>
 </p>
 
 <p>
@@ -26,78 +26,79 @@ No watermarks. No sign-in. No ads. No forced cloud.
 
 ---
 
-## Outputs
-
-<p align="center">
-  <img src="docs/screenshots/feature_filters.png" width="760" alt="Filter Pipeline Comparison" />
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/feature_watermark.png" width="760" alt="Watermark and Signature Output" />
-</p>
-
----
-
-## Dark
+## Showcase
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/home_dark.png" width="210" alt="Home Dark" /><br /><sub><b>Home</b></sub></td>
-    <td align="center"><img src="docs/screenshots/scan_preview.png" width="210" alt="Full-Bleed Scanner" /><br /><sub><b>Scanner UI</b></sub></td>
-    <td align="center"><img src="docs/screenshots/sign_studio.png" width="210" alt="Sign Studio" /><br /><sub><b>Sign Studio (7 Fonts)</b></sub></td>
-    <td align="center"><img src="docs/screenshots/target_kb.png" width="210" alt="Target KB Compressor" /><br /><sub><b>Target KB Compressor</b></sub></td>
+    <td align="center"><img src="docs/screenshots/home_dark.png" width="210" alt="Home" /><br /><sub><b>Home</b></sub></td>
+    <td align="center"><img src="docs/screenshots/scan_preview.png" width="210" alt="Scanner UI" /><br /><sub><b>Scanner UI</b></sub></td>
+    <td align="center"><img src="docs/screenshots/smart_scan_enhance.png" width="210" alt="Smart Scan" /><br /><sub><b>Smart Scan</b></sub></td>
+    <td align="center"><img src="docs/screenshots/sign_studio.png" width="210" alt="Sign Studio" /><br /><sub><b>Sign Studio</b></sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/info_sheet.png" width="210" alt="Info and UPI Support" /><br /><sub><b>Links &amp; UPI Support</b></sub></td>
-    <td align="center"><img src="docs/screenshots/notes_folders.png" width="210" alt="Notes Folders" /><br /><sub><b>Nested Folders</b></sub></td>
-    <td align="center"><img src="docs/screenshots/ai_studio_dark.png" width="210" alt="AI Studio Locked" /><br /><sub><b>AI Studio (BYOK)</b></sub></td>
-    <td align="center"><img src="docs/screenshots/settings_ai_dark.png" width="210" alt="AI Settings" /><br /><sub><b>BYOK &amp; Key Link</b></sub></td>
-  </tr>
-  <tr>
+    <td align="center"><img src="docs/screenshots/target_kb.png" width="210" alt="Target KB" /><br /><sub><b>Target KB</b></sub></td>
     <td align="center"><img src="docs/screenshots/pdf_tools_dark.png" width="210" alt="PDF Tools" /><br /><sub><b>PDF Tools</b></sub></td>
-    <td align="center"><img src="docs/screenshots/smart_scan_enhance.png" width="210" alt="Smart Scan Enhance" /><br /><sub><b>Smart Scan</b></sub></td>
-    <td align="center"><img src="docs/screenshots/scan_permission.png" width="210" alt="Camera Permission" /><br /><sub><b>Camera Permission</b></sub></td>
-    <td align="center"><img src="docs/screenshots/settings_dark.png" width="210" alt="Settings Dark" /><br /><sub><b>Settings &amp; Toggles</b></sub></td>
+    <td align="center"><img src="docs/screenshots/notes_folders.png" width="210" alt="Folders" /><br /><sub><b>Folders</b></sub></td>
+    <td align="center"><img src="docs/screenshots/info_sheet.png" width="210" alt="Links and UPI" /><br /><sub><b>Links &amp; UPI</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/ai_studio_dark.png" width="210" alt="AI Studio" /><br /><sub><b>AI Studio</b></sub></td>
+    <td align="center"><img src="docs/screenshots/settings_ai_dark.png" width="210" alt="BYOK Settings" /><br /><sub><b>BYOK &amp; Key Link</b></sub></td>
+    <td align="center"><img src="docs/screenshots/settings_dark.png" width="210" alt="Settings" /><br /><sub><b>Settings</b></sub></td>
+    <td align="center"><img src="docs/screenshots/scan_permission.png" width="210" alt="Camera Permission" /><br /><sub><b>Permissions</b></sub></td>
   </tr>
 </table>
 
 ---
 
-## Why
+## Outputs
 
-Most scanner apps bury simple scanning behind login walls, coin systems, pop-ups, and stamped watermarks on every PDF. G1axScan keeps the entire core workflow fast, sharp, monochrome, and private on your own phone.
+<p align="center">
+  <img src="docs/screenshots/feature_filters.png" width="760" alt="Filter Pipeline" />
+</p>
 
-## Features
+<p align="center">
+  <img src="docs/screenshots/feature_watermark.png" width="760" alt="Watermark and Signature" />
+</p>
 
-| Area | Features |
-| --- | --- |
-| **Scanning** | Full-bleed camera with `Single`, `Batch`, `ID Card`, `QR`, and `Book` modes, `All modes` sheet, 4-line skewed smart crop with A4 fit, draft recovery, Camera/Gallery `+` add pages, incoming Share target, and long-press multi-select with pagination |
-| **ID** | Guided front and back capture cropped tightly to ISO `1.586:1` card ratio and composed cleanly on A4 (`Top / Bottom` or `Side by side`) in true color |
-| **Book** | Horizontal spread cutout with center spine guide that splits facing pages automatically into two clean sequential pages |
-| **QR** | Dimmed rounded-square cutout with sweeping laser beam and lock-on checkmark burst animation for links, UPI, Wi-Fi, email, phone, text, and gallery QR scan |
-| **Filters** | `Original` default with inline camera filter bar: illumination-flattened `Magic`, Sauvola `B&W`, `No Shadow`, `Black Ink`, `Blue Ink`, `Red Ink`, `Lighten`, `Gray`, and `Invert` with thumbnails and intensity slider |
-| **Lens** | High-precision tiled on-image OCR word highlight mode for tiny text: tap or swipe across words to select, copy, or send to Notes, Docs, or AI |
-| **Stamps** | Hand-drawn or imported signature with drag-to-place, resize, rotate, and date stamp; optional text or image/logo watermark with opacity, scale, and layout |
-| **Sign** | Standalone Signature Studio with Draw or Type using 7 offline handwritten Google Fonts (`Caveat`, `Dancing Script`, `Great Vibes`, `Allura`, `Kalam`, `Pacifico`, `Sacramento`), ink colors, transparent PNG, JPG target KB, PDF, and real embedded `.docx` export |
-| **Size** | Quality-first Target KB compressor (`20 KB`, `50 KB`, `100 KB`, `200 KB`, `500 KB`, `1 MB`, or custom) for DL, Aadhaar, PAN, and exam portals with binary-search JPEG quality optimization, live quality bar, and pinch-zoom inspection |
-| **OCR** | Offline English and Hindi (Devanagari) ML Kit recognition running on natural RGB originals with tiled fallback and IoU word merging |
-| **Viewer** | Built-in multi-page PDF viewer and editor (reorder, rotate, delete, add pages, update or save copy) with zoom mode, page jump slider, thumbnails, active-page OCR, Save to Downloads, and Share |
-| **PDF** | Images to PDF, Merge, Split / Extract, Reorder, and Compress (`Lossless`, `Balanced`, `Small`) keeping selectable text, with before/after size and zoom preview |
-| **Notes** | Optional Subject > Chapter > Topic nested folders, search, pin, rename, move, and tags |
-| **Office** | Live-preview Docs and Sheets with formatting, basic formulas (`SUM`, `AVG`, `MIN`, `MAX`, `COUNT`, `IF`), dynamic grid sizing, and real `.docx`, `.xlsx`, and `.pdf` exports |
-| **AI** | Optional BYOK AI Studio (OpenAI-compatible, Anthropic, Gemini) with stored local sessions, image/syllabus/PYQ context, live streaming preview, instant Stop, multi-prompt queue, save to Note/Doc/Excel, and `.docx`/`.xlsx`/`.pdf`/`.md` export or share |
-| **Recovery** | Built-in crash handler that saves a local log, lets you copy or report it, and restarts cleanly without touching your files |
+---
+
+## Highlights
+
+- Scan docs, ID cards, books, and QR codes
+- Clean pages with Magic, B&W, Black, Blue, and Red ink filters
+- Zoom in and out with two fingers or double-tap
+- Copy text straight from photos (English and Hindi)
+- Save drafts automatically so you never lose a photo
+
+## Signatures
+
+- Draw or type with 7 offline handwritten fonts
+- Drag, resize, and rotate signatures on any page
+- Add custom text or logo watermarks
+- Export as PNG, JPG, PDF, or Word
+
+## PDF
+
+- View and edit PDFs inside the app (reorder, rotate, delete, add pages)
+- Shrink images or PDFs to exact KB sizes for DL, Aadhaar, PAN, and exam forms
+- Merge, split, and turn photos into PDFs
+
+## Extras
+
+- Share photos or PDFs straight into G1axScan from any app
+- Optional folders, notes, docs, and Excel sheets
+- Optional AI Studio with your own key (live preview, stop, queue, export)
+- Built-in crash recovery
 
 ---
 
 ## Permissions
 
-| Permission | Reason |
-| --- | --- |
-| **Camera** | Only when opening Scan for documents, IDs, books, or QR codes |
-| **Internet** | Only when you add your own AI API key and send prompts in AI Studio |
+- **Camera:** only when scanning
+- **Internet:** only when you add your own AI API key and send prompts
 
-G1axScan **never** requests Accessibility Service, Notification Listener, Display Over Other Apps, Screen Capture, Usage Access, or All Files Access. Keys are encrypted with Android Keystore and never logged.
+Never asks for Accessibility, Overlay, Notification Listener, or All Files access.
 
 ---
 
@@ -105,10 +106,9 @@ G1axScan **never** requests Accessibility Service, Notification Listener, Displa
 
 ### Install
 
-1. Download the latest APK from <a href="https://github.com/tech-anupam/G1axScan/releases"><img alt="Releases" src="https://img.shields.io/badge/Releases-Download%20APK-111112?style=flat&logo=github&logoColor=white" /></a> when published, or build it locally below.
-2. Open the APK on your Android phone (Android 8.0 or newer).
-3. Allow **Install unknown apps** if prompted, then tap **Install**.
-4. Open **G1axScan**, tap **Scan**, and tap **Grant camera**.
+1. Download the signed APK from <a href="https://github.com/tech-anupam/G1axScan/releases/latest"><img alt="Download" src="https://img.shields.io/badge/Releases-v1.0.0%20APK-D71921?style=flat&logo=android&logoColor=white" /></a>.
+2. Allow **Install unknown apps** if asked, then tap **Install**.
+3. Open **G1axScan**, tap **Scan**, and allow Camera.
 
 ### Build
 
@@ -116,25 +116,23 @@ G1axScan **never** requests Accessibility Service, Notification Listener, Displa
    ```bash
    git clone https://github.com/tech-anupam/G1axScan.git
    ```
-2. Open the `G1axScan` folder in Android Studio.
-3. Connect your Android phone (with USB debugging enabled) and press **Run**.
+2. Open the folder in Android Studio.
+3. Connect your Android phone and press **Run**.
 
 ---
 
 ## Contribute
 
-Everyone is welcome. You do not need to be a programmer to help.
-
 <p>
-  <a href="https://github.com/tech-anupam/G1axScan/issues"><img alt="Report Bug" src="https://img.shields.io/badge/Bugs-Open%20Issue-111112?style=flat&logo=github&logoColor=white" /></a>
+  <a href="https://github.com/tech-anupam/G1axScan/issues"><img alt="Issues" src="https://img.shields.io/badge/Bugs-Open%20Issue-111112?style=flat&logo=github&logoColor=white" /></a>
   <a href="CONTRIBUTING.md"><img alt="Guide" src="https://img.shields.io/badge/Guide-CONTRIBUTING.md-ECECE8?style=flat&labelColor=111112" /></a>
-  <a href="https://github.com/tech-anupam/G1axScan/pulls"><img alt="Pull Requests" src="https://img.shields.io/badge/PRs-Submit%20Now-111112?style=flat&logo=git&logoColor=white" /></a>
+  <a href="https://github.com/tech-anupam/G1axScan/pulls"><img alt="PRs" src="https://img.shields.io/badge/PRs-Submit%20Now-111112?style=flat&logo=git&logoColor=white" /></a>
 </p>
 
-1. **Bug:** Open an issue with your phone model and crash log if shown.
-2. **Idea:** Post a short note or sketch in Issues.
-3. **Code:** Fork, branch, edit, and open a Pull Request.
-4. **Support:** Star the repo and share it with someone who hates watermarked PDFs.
+- **Bug:** open an issue with your phone model and crash log
+- **Idea:** share a quick note in Issues
+- **Code:** fork, branch, edit, and open a Pull Request
+- **Support:** star the repo and share it with a friend
 
 ---
 
@@ -142,7 +140,7 @@ Everyone is welcome. You do not need to be a programmer to help.
 
 <p>
   <a href="https://github.com/tech-anupam/G1axScan"><img alt="GitHub" src="https://img.shields.io/badge/GitHub-tech--anupam%2FG1axScan-111112?style=for-the-badge&logo=github&logoColor=white" /></a>
-  <a href="https://github.com/tech-anupam/G1axScan/releases"><img alt="Releases" src="https://img.shields.io/badge/Releases-Latest-ECECE8?style=for-the-badge&labelColor=111112" /></a>
+  <a href="https://github.com/tech-anupam/G1axScan/releases/latest"><img alt="Releases" src="https://img.shields.io/badge/Releases-v1.0.0-ECECE8?style=for-the-badge&labelColor=111112" /></a>
   <a href="https://github.com/tech-anupam/G1axScan/issues"><img alt="Issues" src="https://img.shields.io/badge/Issues-Tracker-111112?style=for-the-badge&logo=github&logoColor=white" /></a>
 </p>
 
@@ -156,7 +154,7 @@ Everyone is welcome. You do not need to be a programmer to help.
 ## Credits
 
 <p>
-  <a href="https://in.pinterest.com/pin/274297433604059758/"><img alt="UI Inspiration Pinterest" src="https://img.shields.io/badge/UI%20Inspiration-Pinterest%20Pin-111112?style=for-the-badge&logo=pinterest&logoColor=white" /></a>
+  <a href="https://in.pinterest.com/pin/274297433604059758/"><img alt="UI Inspiration" src="https://img.shields.io/badge/UI%20Inspiration-Pinterest%20Pin-111112?style=for-the-badge&logo=pinterest&logoColor=white" /></a>
 </p>
 
 ---
