@@ -11,4 +11,5 @@ captures/
 *.aab
 *.jks
 *.keystore
+keystore.properties
 *.log
