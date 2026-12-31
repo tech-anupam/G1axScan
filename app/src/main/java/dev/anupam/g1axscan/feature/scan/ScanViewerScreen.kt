@@ -17,6 +17,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -90,6 +91,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -158,6 +160,9 @@ fun ScanViewerScreen(
     var busyLabel by remember { mutableStateOf<String?>(null) }
     var ocrOutput by remember { mutableStateOf("") }
     var lensMode by remember { mutableStateOf(false) }
+    var zoomScale by remember { mutableFloatStateOf(1f) }
+    var panX by remember { mutableFloatStateOf(0f) }
+    var panY by remember { mutableFloatStateOf(0f) }
     var ocrWords by remember { mutableStateOf<List<OcrWord>>(emptyList()) }
     val selectedWordIndices = remember { androidx.compose.runtime.mutableStateListOf<Int>() }
     var imageBoxSize by remember { mutableStateOf(IntSize.Zero) }
@@ -225,6 +230,9 @@ fun ScanViewerScreen(
         }
         selectedWordIndices.clear()
         ocrWords = emptyList()
+        zoomScale = 1f
+        panX = 0f
+        panY = 0f
     }
 
     LaunchedEffect(lensMode, activePage?.originalPath, activePage?.processedPath, activePage?.rotationDeg) {
@@ -837,11 +845,55 @@ fun ScanViewerScreen(
                         .weight(1f)
                         .fillMaxWidth()
                         .padding(G1Spacing.md)
-                        .onSizeChanged { imageBoxSize = it },
+                        .clip(RoundedCornerShape(G1Radius.md))
+                        .onSizeChanged { imageBoxSize = it }
+                        .pointerInput(activePage?.id, lensMode) {
+                            if (!lensMode) {
+                                detectTapGestures(
+                                    onDoubleTap = {
+                                        if (zoomScale > 1.15f) {
+                                            zoomScale = 1f
+                                            panX = 0f
+                                            panY = 0f
+                                        } else {
+                                            zoomScale = 2.5f
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                        .pointerInput(activePage?.id, lensMode, imageBoxSize) {
+                            if (!lensMode) {
+                                detectTransformGestures { _, pan, zoom, _ ->
+                                    val next = (zoomScale * zoom).coerceIn(1f, 5f)
+                                    zoomScale = next
+                                    if (next > 1.01f) {
+                                        val maxX = imageBoxSize.width * (next - 1f) / 2f
+                                        val maxY = imageBoxSize.height * (next - 1f) / 2f
+                                        panX = (panX + pan.x).coerceIn(-maxX, maxX)
+                                        panY = (panY + pan.y).coerceIn(-maxY, maxY)
+                                    } else {
+                                        panX = 0f
+                                        panY = 0f
+                                    }
+                                }
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     val bmp = previewBmp
                     if (bmp != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer(
+                                    scaleX = zoomScale,
+                                    scaleY = zoomScale,
+                                    translationX = panX,
+                                    translationY = panY
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
                         Image(
                             bitmap = bmp.asImageBitmap(),
                             contentDescription = "Scanned page",
@@ -916,8 +968,31 @@ fun ScanViewerScreen(
                                 }
                             }
                         }
+                        }
                     } else if (pages.isEmpty()) {
                         Text("No pages left", style = G1Type.body, color = colors.textMuted)
+                    }
+                    if (zoomScale > 1.05f && !lensMode) {
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(2.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    zoomScale = 1f
+                                    panX = 0f
+                                    panY = 0f
+                                },
+                            shape = CircleShape,
+                            color = colors.cardInverted,
+                            contentColor = colors.onCardInverted
+                        ) {
+                            Text(
+                                text = "${String.format(java.util.Locale.ENGLISH, "%.1f", zoomScale)}x",
+                                style = G1Type.monoLabel,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                     if (pages.size > 1 && !lensMode) {
                         Row(
@@ -964,7 +1039,14 @@ fun ScanViewerScreen(
                             Surface(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .clickable { lensMode = !lensMode },
+                                    .clickable {
+                                    lensMode = !lensMode
+                                    if (lensMode) {
+                                        zoomScale = 1f
+                                        panX = 0f
+                                        panY = 0f
+                                    }
+                                },
                                 shape = CircleShape,
                                 color = if (lensMode) colors.cardInverted else colors.cardPrimary,
                                 contentColor = if (lensMode) colors.onCardInverted else colors.onCardPrimary,
