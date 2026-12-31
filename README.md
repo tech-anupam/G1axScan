@@ -37,8 +37,14 @@ No watermarks. No sign-in. No ads. No forced cloud.
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/scan_permission.png" width="210" alt="Camera Permission" /><br /><sub><b>Camera Permission</b></sub></td>
+    <td align="center"><img src="docs/screenshots/pdf_tools_dark.png" width="210" alt="PDF Tools" /><br /><sub><b>PDF Tools</b></sub></td>
+    <td align="center"><img src="docs/screenshots/ai_studio_dark.png" width="210" alt="AI Studio Locked" /><br /><sub><b>AI Studio (BYOK)</b></sub></td>
+    <td align="center"><img src="docs/screenshots/settings_ai_dark.png" width="210" alt="AI Settings" /><br /><sub><b>AI Settings</b></sub></td>
+  </tr>
+  <tr>
     <td align="center"><img src="docs/screenshots/settings_dark.png" width="210" alt="Settings Dark" /><br /><sub><b>Settings &amp; Toggles</b></sub></td>
-    <td align="center"><img src="docs/screenshots/settings_ai_dark.png" width="210" alt="AI BYOK Settings" /><br /><sub><b>AI Studio (BYOK)</b></sub></td>
+    <td align="center"></td>
+    <td align="center"></td>
     <td align="center"></td>
   </tr>
 </table>
