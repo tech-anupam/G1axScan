@@ -43,12 +43,12 @@ No watermarks. No sign-in. No ads. No forced cloud.
 <table>
   <tr>
     <td align="center"><img src="docs/screenshots/home_dark.png" width="210" alt="Home Dark" /><br /><sub><b>Home</b></sub></td>
+    <td align="center"><img src="docs/screenshots/scan_preview.png" width="210" alt="Full-Bleed Scanner" /><br /><sub><b>Scanner UI</b></sub></td>
     <td align="center"><img src="docs/screenshots/sign_studio.png" width="210" alt="Sign Studio" /><br /><sub><b>Sign Studio (7 Fonts)</b></sub></td>
     <td align="center"><img src="docs/screenshots/target_kb.png" width="210" alt="Target KB Compressor" /><br /><sub><b>Target KB Compressor</b></sub></td>
-    <td align="center"><img src="docs/screenshots/info_sheet.png" width="210" alt="Info and UPI Support" /><br /><sub><b>Links &amp; UPI Support</b></sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/scan_preview.png" width="210" alt="Scanner Reticle" /><br /><sub><b>Scanner &amp; Reticle</b></sub></td>
+    <td align="center"><img src="docs/screenshots/info_sheet.png" width="210" alt="Info and UPI Support" /><br /><sub><b>Links &amp; UPI Support</b></sub></td>
     <td align="center"><img src="docs/screenshots/notes_folders.png" width="210" alt="Notes Folders" /><br /><sub><b>Nested Folders</b></sub></td>
     <td align="center"><img src="docs/screenshots/ai_studio_dark.png" width="210" alt="AI Studio Locked" /><br /><sub><b>AI Studio (BYOK)</b></sub></td>
     <td align="center"><img src="docs/screenshots/settings_ai_dark.png" width="210" alt="AI Settings" /><br /><sub><b>BYOK &amp; Key Link</b></sub></td>
@@ -58,15 +58,6 @@ No watermarks. No sign-in. No ads. No forced cloud.
     <td align="center"><img src="docs/screenshots/scan_permission.png" width="210" alt="Camera Permission" /><br /><sub><b>Camera Permission</b></sub></td>
     <td align="center"><img src="docs/screenshots/settings_dark.png" width="210" alt="Settings Dark" /><br /><sub><b>Settings &amp; Toggles</b></sub></td>
     <td align="center"></td>
-  </tr>
-</table>
-
-## Light
-
-<table>
-  <tr>
-    <td align="center"><img src="docs/screenshots/home_light.png" width="210" alt="Home Light" /><br /><sub><b>Home</b></sub></td>
-    <td align="center"><img src="docs/screenshots/settings_light.png" width="210" alt="Settings Light" /><br /><sub><b>Settings &amp; Toggles</b></sub></td>
   </tr>
 </table>
 
