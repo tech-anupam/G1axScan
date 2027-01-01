@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -68,6 +69,7 @@ import dev.anupam.g1axscan.core.data.FileStore
 import dev.anupam.g1axscan.core.data.ItemType
 import dev.anupam.g1axscan.core.data.ScanPageEntity
 import dev.anupam.g1axscan.core.data.WorkspaceItemEntity
+import dev.anupam.g1axscan.core.designsystem.AccentRed
 import dev.anupam.g1axscan.core.designsystem.G1BentoCard
 import dev.anupam.g1axscan.core.designsystem.G1ConfirmDeleteDialog
 import dev.anupam.g1axscan.core.designsystem.G1DonateDialog
@@ -141,24 +143,6 @@ fun HomeScreen(
     var showDonate by remember { mutableStateOf(false) }
     var showPdfMenu by remember { mutableStateOf(false) }
     var showMoreTools by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        val prefs = container.prefsStore.load()
-        val nextCount = prefs.launchCount + 1
-        val now = System.currentTimeMillis()
-        val elapsed = now - prefs.lastDonatePromptAt
-        val due = nextCount >= 3 && elapsed > 18L * 60L * 60L * 1000L && (nextCount % 2 == 1)
-        container.prefsStore.save(
-            prefs.copy(
-                launchCount = nextCount,
-                lastDonatePromptAt = if (due) now else prefs.lastDonatePromptAt
-            )
-        )
-        if (due) {
-            delay(1400L)
-            showDonate = true
-        }
-    }
 
     var menuTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
     var renameTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
@@ -469,22 +453,45 @@ fun HomeScreen(
                         color = colors.textMuted
                     )
                 }
-                Surface(
-                    modifier = Modifier
-                        .size(G1Spacing.minTouch)
-                        .clip(CircleShape)
-                        .clickable(role = Role.Button) { showInfo = true },
-                    shape = CircleShape,
-                    color = colors.cardPrimary,
-                    contentColor = colors.onCardPrimary,
-                    border = BorderStroke(1.dp, colors.hairlineOnPrimary)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Info,
-                            contentDescription = "About and links",
-                            modifier = Modifier.size(22.dp)
-                        )
+                    Surface(
+                        modifier = Modifier
+                            .size(G1Spacing.minTouch)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button) { showDonate = true },
+                        shape = CircleShape,
+                        color = colors.cardPrimary,
+                        contentColor = AccentRed,
+                        border = BorderStroke(1.dp, colors.hairlineOnPrimary)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Favorite,
+                                contentDescription = "Support G1axScan",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .size(G1Spacing.minTouch)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button) { showInfo = true },
+                        shape = CircleShape,
+                        color = colors.cardPrimary,
+                        contentColor = colors.onCardPrimary,
+                        border = BorderStroke(1.dp, colors.hairlineOnPrimary)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = "About and links",
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
             }

@@ -30,6 +30,7 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -52,6 +53,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -191,8 +193,29 @@ fun ScanScreen(
     }
     var showExitConfirm by remember { mutableStateOf(false) }
     var savedDraft by remember { mutableStateOf(container.scanDraftStore.load()) }
-    var idSideBySide by remember { mutableStateOf(false) }
+    val idSideBySide = false
     var idFrontPath by remember { mutableStateOf<String?>(null) }
+    var showIdFlipCard by remember { mutableStateOf(false) }
+    var idFlipDone by remember { mutableStateOf(false) }
+    LaunchedEffect(idFrontPath) {
+        if (idFrontPath != null) {
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            idFlipDone = false
+            showIdFlipCard = true
+            delay(140)
+            idFlipDone = true
+            delay(1300)
+            showIdFlipCard = false
+        } else {
+            showIdFlipCard = false
+            idFlipDone = false
+        }
+    }
+    val idFlipDeg by animateFloatAsState(
+        targetValue = if (idFlipDone) 180f else 0f,
+        animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+        label = "idCardFlip"
+    )
     var showAllModes by remember { mutableStateOf(false) }
     var capturing by remember { mutableStateOf(false) }
     var shutterFlash by remember { mutableStateOf(false) }
@@ -1024,6 +1047,7 @@ fun ScanScreen(
                         }
                     }
                     ScanCaptureMode.ID_CARD -> {
+                        val densityVal = LocalDensity.current.density
                         G1CutoutScannerOverlay(
                             boxWidthFraction = 0.86f,
                             boxAspect = 1.586f,
@@ -1031,32 +1055,115 @@ fun ScanScreen(
                             showBeam = false,
                             showGrid = gridOn
                         )
-                        Column(
+                        // 3D card-flip animation guiding the user from Front (1/2) to Back (2/2)
+                        AnimatedVisibility(
+                            visible = showIdFlipCard,
+                            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.92f, animationSpec = tween(220)),
+                            exit = fadeOut(tween(280)) + scaleOut(targetScale = 0.96f, animationSpec = tween(240)),
+                            modifier = Modifier.align(Alignment.Center)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.76f)
+                                    .aspectRatio(1.586f)
+                                    .graphicsLayer {
+                                        rotationY = idFlipDeg
+                                        cameraDistance = 14f * densityVal
+                                    }
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0xCC111112))
+                                    .border(
+                                        width = 2.dp,
+                                        color = if (idFlipDeg < 90f) Color(0xFF22C55E) else Color(0xFFF2F2EF),
+                                        shape = RoundedCornerShape(16.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (idFlipDeg < 90f) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "FRONT SAVED",
+                                            style = G1Type.monoLabel,
+                                            color = Color(0xFF22C55E)
+                                        )
+                                        Text(
+                                            text = "Flipping card...",
+                                            style = G1Type.label,
+                                            color = Color(0xFFDCDCD8)
+                                        )
+                                    }
+                                } else {
+                                    Column(
+                                        modifier = Modifier.graphicsLayer { rotationY = 180f },
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = null,
+                                            tint = Color(0xFFF2F2EF),
+                                            modifier = Modifier.size(30.dp)
+                                        )
+                                        Text(
+                                            text = "FLIP TO BACK SIDE",
+                                            style = G1Type.monoLabel,
+                                            color = Color(0xFFF2F2EF)
+                                        )
+                                        Text(
+                                            text = "Align back inside frame (2/2)",
+                                            style = G1Type.label,
+                                            color = Color(0xFFDCDCD8)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Row(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(bottom = 16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .padding(bottom = 22.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Surface(shape = CircleShape, color = Color(0xD90E0E0F)) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (idFrontPath == null) Color(0xD90E0E0F) else Color(0xE6F2F2EF)
+                            ) {
                                 Text(
                                     text = if (idFrontPath == null) "FRONT SIDE (1/2)" else "BACK SIDE (2/2)",
                                     style = G1Type.monoLabel,
-                                    color = Color(0xFFF2F2EF),
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                    color = if (idFrontPath == null) Color(0xFFF2F2EF) else Color(0xFF111112),
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
                                 )
                             }
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(0xB30E0E0F),
-                                modifier = Modifier.clip(CircleShape).clickable { idSideBySide = !idSideBySide }
-                            ) {
-                                Text(
-                                    text = if (idSideBySide) "Side by side" else "Top / Bottom",
-                                    style = G1Type.label,
-                                    color = Color(0xFFDCDCD8),
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                                )
+                            if (idFrontPath != null) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0xCC0E0E0F),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            idFrontPath = null
+                                            saveCurrentDraft()
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = "Retake front",
+                                            tint = Color(0xFFF2F2EF),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text("Retake", style = G1Type.label, color = Color(0xFFF2F2EF))
+                                    }
+                                }
                             }
                         }
                     }

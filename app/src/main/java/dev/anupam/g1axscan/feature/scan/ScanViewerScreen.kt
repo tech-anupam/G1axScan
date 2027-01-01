@@ -210,7 +210,12 @@ fun ScanViewerScreen(
         if (!showFilterDrawer || compareOriginal) return@LaunchedEffect
         val target = activePage ?: return@LaunchedEffect
         val appliedName = runCatching { ScanFilter.valueOf(target.filterName) }.getOrDefault(ScanFilter.ORIGINAL)
-        if (selectedFilter == appliedName && filterStrength.toInt() == target.filterStrength) return@LaunchedEffect
+        if (selectedFilter == appliedName && filterStrength.toInt() == target.filterStrength) {
+            previewBmp = withContext(Dispatchers.Default) {
+                ImageEnhancer.decodeNormalized(target.processedPath, 1600)
+            }
+            return@LaunchedEffect
+        }
         val live = withContext(Dispatchers.Default) {
             val base = ImageEnhancer.decodeNormalized(target.originalPath, 1100) ?: return@withContext null
             val rotated = if (target.rotationDeg % 360 == 0) base else {
@@ -226,19 +231,41 @@ fun ScanViewerScreen(
         if (live != null) previewBmp = live
     }
 
-    LaunchedEffect(activePage?.id, activePage?.processedPath, activePage?.originalPath, compareOriginal) {
+    // Reset filter/zoom/OCR state ONLY when switching pages or saving a new processed image.
+    LaunchedEffect(activePage?.id, activePage?.processedPath, activePage?.originalPath) {
         val target = activePage ?: return@LaunchedEffect
         selectedFilter = runCatching { ScanFilter.valueOf(target.filterName) }.getOrDefault(ScanFilter.ENHANCE)
         filterStrength = target.filterStrength.toFloat()
-        val path = if (compareOriginal) target.originalPath else target.processedPath
-        previewBmp = withContext(Dispatchers.Default) {
-            ImageEnhancer.decodeNormalized(path, 1600)
-        }
+        compareOriginal = false
         selectedWordIndices.clear()
         ocrWords = emptyList()
         zoomScale = 1f
         panX = 0f
         panY = 0f
+    }
+
+    // Swap preview bitmap for Compare toggle without wiping selected filter, strength, zoom, or OCR.
+    LaunchedEffect(activePage?.id, activePage?.processedPath, activePage?.originalPath, activePage?.rotationDeg, compareOriginal) {
+        val target = activePage ?: return@LaunchedEffect
+        if (!compareOriginal && showFilterDrawer) {
+            val appliedName = runCatching { ScanFilter.valueOf(target.filterName) }.getOrDefault(ScanFilter.ORIGINAL)
+            if (selectedFilter != appliedName || filterStrength.toInt() != target.filterStrength) {
+                return@LaunchedEffect
+            }
+        }
+        previewBmp = withContext(Dispatchers.Default) {
+            val path = if (compareOriginal) target.originalPath else target.processedPath
+            val base = ImageEnhancer.decodeNormalized(path, 1600) ?: return@withContext null
+            // processedPath already has rotationDeg baked in; rotate originalPath to match when comparing.
+            if (compareOriginal && target.rotationDeg % 360 != 0) {
+                val m = android.graphics.Matrix().apply { postRotate((target.rotationDeg % 360).toFloat()) }
+                Bitmap.createBitmap(base, 0, 0, base.width, base.height, m, true).also {
+                    if (it != base) base.recycle()
+                }
+            } else {
+                base
+            }
+        }
     }
 
     LaunchedEffect(lensMode, activePage?.id, activePage?.processedPath, activePage?.originalPath, activePage?.rotationDeg) {
@@ -1043,7 +1070,12 @@ fun ScanViewerScreen(
                             }
                         }
                     }
-                    if (activePage != null && !lensMode) {
+                    val hasCompareDiff = activePage != null && (
+                        compareOriginal ||
+                            activePage.filterName != ScanFilter.ORIGINAL.name ||
+                            (showFilterDrawer && selectedFilter != ScanFilter.ORIGINAL)
+                        )
+                    if (hasCompareDiff && !lensMode) {
                         Row(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)

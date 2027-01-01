@@ -264,7 +264,7 @@ class G1axScanFeatureTests {
             deepResearch = true
         ).buildCombinedPrompt()
 
-        assertTrue(combined.contains("G1axScan v1.1.0"))
+        assertTrue(combined.contains("G1axScan v1.1.1"))
         assertTrue(combined.contains("Wolf-Jolion"))
         assertTrue(combined.contains("Reduce Size"))
         assertTrue(combined.contains("Google Fonts"))

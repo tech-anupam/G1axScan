@@ -21,8 +21,8 @@ android {
         applicationId = "dev.anupam.g1axscan"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.1.1"
     }
 
     signingConfigs {

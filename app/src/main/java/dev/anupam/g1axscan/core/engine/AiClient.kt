@@ -79,7 +79,7 @@ data class AiPayload(
     }
 
     companion object {
-        const val G1AXSCAN_APP_CONTEXT = """APP CONTEXT (G1axScan v1.1.0):
+        const val G1AXSCAN_APP_CONTEXT = """APP CONTEXT (G1axScan v1.1.1):
 - Name: G1axScan, a free, open-source, offline-first Android document scanner and workspace app by Anupam.
 - Links: GitHub https://github.com/tech-anupam/G1axScan | Portfolio https://anupambuilds.store
 - Privacy: No ads, no watermarks, no cloud lock-in, no account required. All scans, PDFs, notes, docs, sheets, and signatures stay locally on device.

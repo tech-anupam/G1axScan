@@ -347,9 +347,9 @@ fun FilesScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(G1Spacing.sm)
                 ) {
-                    G1PillButton("Doc", icon = Icons.Rounded.Description, inverted = false, onClick = onCreateDoc, modifier = Modifier.weight(1f))
-                    G1PillButton("Sheet", icon = Icons.Rounded.GridOn, inverted = false, onClick = onCreateSheet, modifier = Modifier.weight(1f))
-                    G1PillButton("Size", icon = Icons.Rounded.Apps, inverted = false, onClick = { onOpenPdfTool(PdfToolMode.TARGET_KB) }, modifier = Modifier.weight(1f))
+                    G1PillButton("Doc", icon = Icons.Rounded.Description, inverted = false, onClick = onCreateDoc, compact = true, modifier = Modifier.weight(1f))
+                    G1PillButton("Sheet", icon = Icons.Rounded.GridOn, inverted = false, onClick = onCreateSheet, compact = true, modifier = Modifier.weight(1f))
+                    G1PillButton("Size", icon = Icons.Rounded.Apps, inverted = false, onClick = { onOpenPdfTool(PdfToolMode.TARGET_KB) }, compact = true, modifier = Modifier.weight(1f))
                 }
             }
         }

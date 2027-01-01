@@ -4,10 +4,10 @@
 
 **Free, offline, no watermarks, no ads, no login.**
 
-Scan documents, ID cards, photos, books, and QR codes. Built-in signatures, PDF tools, and inline text copy.
+Scan documents, ID cards, photos, books, and QR codes. Built-in signatures, Google Fonts, PDF tools, and inline text copy.
 
 <p>
-  <a href="https://github.com/tech-anupam/G1axScan/releases/latest"><img alt="Download APK" src="https://img.shields.io/badge/Download-v1.1.0%20APK-D71921?style=for-the-badge&logo=android&logoColor=white" /></a>
+  <a href="https://github.com/tech-anupam/G1axScan/releases/latest"><img alt="Download APK" src="https://img.shields.io/badge/Download-v1.1.1%20APK-D71921?style=for-the-badge&logo=android&logoColor=white" /></a>
   <a href="https://github.com/tech-anupam/G1axScan"><img alt="GitHub Repo" src="https://img.shields.io/badge/GitHub-tech--anupam%2FG1axScan-111112?style=for-the-badge&logo=github&logoColor=white" /></a>
   <a href="https://anupambuilds.store"><img alt="Portfolio" src="https://img.shields.io/badge/Portfolio-anupambuilds.store-ECECE8?style=for-the-badge&labelColor=111112" /></a>
 </p>
@@ -26,46 +26,69 @@ Scan documents, ID cards, photos, books, and QR codes. Built-in signatures, PDF 
 
 ---
 
-## Showcase
+## Feature Showcase (Real v1.1.1 Device Captures)
+
+Every standout feature captured individually on Android (`1080x2340`, `440 dpi`).
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/home_dark.png" width="210" alt="Home" /><br /><sub><b>Home</b></sub></td>
-    <td align="center"><img src="docs/screenshots/scan_preview.png" width="210" alt="Scanner UI" /><br /><sub><b>Scanner UI</b></sub></td>
-    <td align="center"><img src="docs/screenshots/smart_scan_enhance.png" width="210" alt="Smart Scan" /><br /><sub><b>Smart Scan</b></sub></td>
-    <td align="center"><img src="docs/screenshots/sign_studio.png" width="210" alt="Signature" /><br /><sub><b>Signature</b></sub></td>
+    <td align="center"><img src="docs/screenshots/home_dark.png" width="240" alt="Home" /><br /><sub><b>Home &amp; Tools</b><br />Heart support button, More, Photo, Gallery</sub></td>
+    <td align="center"><img src="docs/screenshots/more_tools.png" width="240" alt="More Tools" /><br /><sub><b>More Tools Sheet</b><br />Scan, sign, PDF &amp; AI in one drawer</sub></td>
+    <td align="center"><img src="docs/screenshots/support_modal.png" width="240" alt="Support Modal" /><br /><sub><b>Support Modal</b><br />Opens on tap only (no repeat popups)</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/target_kb.png" width="210" alt="Reduce Size" /><br /><sub><b>Reduce Size</b></sub></td>
-    <td align="center"><img src="docs/screenshots/pdf_tools_dark.png" width="210" alt="PDF Tools" /><br /><sub><b>PDF Tools</b></sub></td>
-    <td align="center"><img src="docs/screenshots/notes_folders.png" width="210" alt="Scans and Folders" /><br /><sub><b>Scans &amp; Folders</b></sub></td>
-    <td align="center"><img src="docs/screenshots/info_sheet.png" width="210" alt="Links and UPI" /><br /><sub><b>Links &amp; UPI</b></sub></td>
+    <td align="center"><img src="docs/screenshots/scan_preview.png" width="240" alt="Live Camera" /><br /><sub><b>Live Scanner</b><br />Swipe modes, no Filter pill, Gallery button</sub></td>
+    <td align="center"><img src="docs/screenshots/scan_id_flip.png" width="240" alt="ID Card 3D Flip" /><br /><sub><b>ID Card 3D Flip</b><br />Flip animation guides Front to Back</sub></td>
+    <td align="center"><img src="docs/screenshots/scan_id_back.png" width="240" alt="ID Card Back" /><br /><sub><b>ID Card Back (2/2)</b><br />Clean layout with Retake button</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/ai_studio_dark.png" width="210" alt="AI Helper" /><br /><sub><b>AI Helper</b></sub></td>
-    <td align="center"><img src="docs/screenshots/settings_ai_dark.png" width="210" alt="AI Setup" /><br /><sub><b>Optional AI Setup</b></sub></td>
-    <td align="center"><img src="docs/screenshots/settings_dark.png" width="210" alt="Settings" /><br /><sub><b>Settings</b></sub></td>
-    <td align="center"><img src="docs/screenshots/scan_permission.png" width="210" alt="Camera Permission" /><br /><sub><b>Permissions</b></sub></td>
+    <td align="center"><img src="docs/screenshots/scan_qr_mode.png" width="240" alt="QR Scanner" /><br /><sub><b>QR &amp; Barcode</b><br />Laser frame + Pick QR from gallery</sub></td>
+    <td align="center"><img src="docs/screenshots/scan_book_mode.png" width="240" alt="Book Mode" /><br /><sub><b>Book Mode</b><br />Dual-page spine split guide</sub></td>
+    <td align="center"><img src="docs/screenshots/scan_permission.png" width="240" alt="Camera Permission" /><br /><sub><b>Camera Permission</b><br />Clear prompt + Gallery import fallback</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/pdf_tools_menu.png" width="240" alt="PDF Tools Menu" /><br /><sub><b>PDF Tools Hub</b><br />Dedicated menu instead of cramped tabs</sub></td>
+    <td align="center"><img src="docs/screenshots/pdf_dropdown.png" width="240" alt="PDF Dropdown" /><br /><sub><b>PDF Tool Switcher</b><br />Jump between any PDF tool instantly</sub></td>
+    <td align="center"><img src="docs/screenshots/target_kb.png" width="240" alt="Reduce Size" /><br /><sub><b>Reduce Size</b><br />20/50/100 KB presets, never inflates</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/pdf_compress.png" width="240" alt="Compress PDF" /><br /><sub><b>Compress PDF</b><br />Lossless, Balanced, or Small</sub></td>
+    <td align="center"><img src="docs/screenshots/pdf_reorder.png" width="240" alt="Reorder PDF" /><br /><sub><b>Reorder PDF</b><br />Drag-to-reorder page handles</sub></td>
+    <td align="center"><img src="docs/screenshots/sign_studio.png" width="240" alt="Signature" /><br /><sub><b>Signature</b><br />Type or draw, PNG/JPG/PDF/DOCX</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/google_fonts.png" width="240" alt="Google Fonts" /><br /><sub><b>Live Google Fonts</b><br />359 fonts with search &amp; offline cache</sub></td>
+    <td align="center"><img src="docs/screenshots/files_tab.png" width="240" alt="Files" /><br /><sub><b>Files &amp; Create</b><br />Scans, Docs, Sheets &amp; PDF tools</sub></td>
+    <td align="center"><img src="docs/screenshots/notes_folders.png" width="240" alt="Scans and Folders" /><br /><sub><b>Scans &amp; Folders</b><br />Organized subjects &amp; tags</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/settings_dark.png" width="240" alt="Settings and Updater" /><br /><sub><b>Settings &amp; Updater</b><br />Live GitHub v1.1.1 update check</sub></td>
+    <td align="center"><img src="docs/screenshots/settings_ai_dark.png" width="240" alt="AI Setup and Storage" /><br /><sub><b>AI Setup &amp; Storage</b><br />Collapsible BYOK + storage bar</sub></td>
+    <td align="center"><img src="docs/screenshots/info_sheet.png" width="240" alt="About and Links" /><br /><sub><b>About &amp; Permissions</b><br />GitHub, Portfolio, UPI &amp; privacy</sub></td>
   </tr>
 </table>
 
-<sub>Note: Screenshots show the base visual style from v1.0.0; v1.1.0 refreshes labels, modals, PDF tools menu, inline OCR, Google Fonts picker, and Settings updates card.</sub>
+<p align="center">
+  <img src="docs/screenshots/ai_studio_dark.png" width="240" alt="AI Helper" /><br />
+  <sub><b>AI Helper (Optional BYOK)</b> &middot; Bring your own OpenAI-compatible, Anthropic, or Gemini key</sub>
+</p>
 
 ---
 
 ## Highlights
 
 - Swipe left or right inside the camera to switch modes (`Single`, `Batch`, `ID Card`, `QR`, `Book`)
+- **ID Card** mode plays a 3D card-flip animation from **Front (1/2)** to **Back (2/2)** with a clean layout and **Retake** button
 - Pick photos directly from your gallery in every scan mode
 - Clean scans with upgraded **Magic**, **Photo** (ID cards & receipts), **Book** (spine & bleed-through), **No Shadow**, **Wolf-Jolion B&W**, and crisp ink filters
-- Filters stay tucked away after capture until you tap **Filter**
+- Filters stay tucked away after capture until you tap **Filter**, and **Compare** flips accurately without resetting unsaved filters or rotation
 - Tap **OCR** to highlight words directly on the page, then tap to copy English and Hindi text
 - Animated QR result popup with one-tap copy, open, share, save, and scan again
 
 ## Signatures
 
 - Draw or type with 7 offline handwritten fonts
-- Browse and search live **Google Fonts** with lazy loading and offline caching
+- Browse and search live **Google Fonts** (359+ fonts with lazy loading and offline caching)
 - Drag, resize, and rotate signatures on any page
 - Add custom text or logo watermarks
 - Export as PNG (with true transparency), JPG, PDF, or Word
@@ -80,6 +103,7 @@ Scan documents, ID cards, photos, books, and QR codes. Built-in signatures, PDF 
 ## Updates & Extras
 
 - Built-in **GitHub update checker** in Settings (shows update status only when online or when you tap Check for updates)
+- Heart **Support** icon right next to Info on Home (opens the donation modal on tap only, never pops up repeatedly during use)
 - Simpler Home **Tools** grid with a **More** sheet, **From Gallery**, **Photo**, **Signature**, and **Reduce Size**
 - Upgraded Rename, Move to folder, Tags, Delete confirm, and three-dots menus
 - Upgraded **AI Helper** (optional BYOK): knows G1axScan features, supports Search & Deep Research, clean Markdown and live sheet previews, and separate downloadable file cards below chat bubbles
@@ -100,7 +124,7 @@ Never asks for Accessibility, Overlay, Notification Listener, or All Files acces
 
 ### Install
 
-1. Download `G1axScan-v1.1.0.apk` from <a href="https://github.com/tech-anupam/G1axScan/releases/latest"><img alt="Download" src="https://img.shields.io/badge/Releases-v1.1.0%20APK-D71921?style=flat&logo=android&logoColor=white" /></a>.
+1. Download `G1axScan-v1.1.1.apk` from <a href="https://github.com/tech-anupam/G1axScan/releases/latest"><img alt="Download" src="https://img.shields.io/badge/Releases-v1.1.1%20APK-D71921?style=flat&logo=android&logoColor=white" /></a>.
 2. Allow **Install unknown apps** if asked, then tap **Install**.
 3. Open **G1axScan**, tap **Scan**, and allow Camera.
 
@@ -134,7 +158,7 @@ Never asks for Accessibility, Overlay, Notification Listener, or All Files acces
 
 <p>
   <a href="https://github.com/tech-anupam/G1axScan"><img alt="GitHub" src="https://img.shields.io/badge/GitHub-tech--anupam%2FG1axScan-111112?style=for-the-badge&logo=github&logoColor=white" /></a>
-  <a href="https://github.com/tech-anupam/G1axScan/releases/latest"><img alt="Releases" src="https://img.shields.io/badge/Releases-v1.1.0-ECECE8?style=for-the-badge&labelColor=111112" /></a>
+  <a href="https://github.com/tech-anupam/G1axScan/releases/latest"><img alt="Releases" src="https://img.shields.io/badge/Releases-v1.1.1-ECECE8?style=for-the-badge&labelColor=111112" /></a>
   <a href="https://github.com/tech-anupam/G1axScan/issues"><img alt="Issues" src="https://img.shields.io/badge/Issues-Tracker-111112?style=for-the-badge&logo=github&logoColor=white" /></a>
 </p>
 

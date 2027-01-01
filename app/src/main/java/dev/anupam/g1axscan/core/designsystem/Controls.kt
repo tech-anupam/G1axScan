@@ -153,7 +153,8 @@ fun G1PillButton(
     modifier: Modifier = Modifier,
     inverted: Boolean = true,
     icon: ImageVector? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    compact: Boolean = false
 ) {
     val colors = G1Theme.colors
     val bg = when {
@@ -180,7 +181,10 @@ fun G1PillButton(
         )
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = G1Spacing.lg, vertical = 12.dp),
+            modifier = Modifier.padding(
+                horizontal = if (compact) 10.dp else G1Spacing.lg,
+                vertical = 12.dp
+            ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -188,9 +192,9 @@ fun G1PillButton(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(if (compact) 16.dp else 18.dp)
                 )
-                Spacer(modifier = Modifier.width(G1Spacing.sm))
+                Spacer(modifier = Modifier.width(if (compact) 5.dp else G1Spacing.sm))
             }
             Text(
                 text = text,
