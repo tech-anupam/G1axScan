@@ -26,7 +26,7 @@ Scan documents, ID cards, photos, books, and QR codes. Built-in signatures, Goog
 
 ---
 
-## Feature Showcase (Real v1.1.1 Device Captures)
+## Features <3
 
 Every standout feature captured individually on Android (`1080x2340`, `440 dpi`).
 
