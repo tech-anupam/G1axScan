@@ -189,6 +189,14 @@ class G1Repository(
                 }
             }
             workspaceDao.deletePagesForItem(item.id)
+        } else if (item.itemType == ItemType.PDF && item.filePath.isNotBlank()) {
+            val f = File(item.filePath)
+            val owned = f.absolutePath.startsWith(fileStore.importsDir.absolutePath) ||
+                f.absolutePath.startsWith(fileStore.exportsDir.absolutePath) ||
+                f.absolutePath.startsWith(fileStore.scansDir.absolutePath)
+            if (owned && f.exists()) {
+                runCatching { f.delete() }
+            }
         }
         workspaceDao.deleteItem(item.id)
     }

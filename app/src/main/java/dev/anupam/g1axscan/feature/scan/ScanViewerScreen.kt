@@ -9,6 +9,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -112,6 +117,7 @@ import dev.anupam.g1axscan.core.designsystem.G1FilterChip
 import dev.anupam.g1axscan.core.designsystem.G1LoadingState
 import dev.anupam.g1axscan.core.designsystem.G1PillButton
 import dev.anupam.g1axscan.core.designsystem.G1Radius
+import dev.anupam.g1axscan.core.designsystem.G1RenameDialog
 import dev.anupam.g1axscan.core.designsystem.G1Spacing
 import dev.anupam.g1axscan.core.designsystem.G1Theme
 import dev.anupam.g1axscan.core.designsystem.G1Type
@@ -168,7 +174,7 @@ fun ScanViewerScreen(
     var imageBoxSize by remember { mutableStateOf(IntSize.Zero) }
     var previewBmp by remember { mutableStateOf<Bitmap?>(null) }
     var selectedFilter by remember { mutableStateOf(ScanFilter.ENHANCE) }
-    var filterStrength by remember { mutableFloatStateOf(70f) }
+    var filterStrength by remember { mutableFloatStateOf(ImageEnhancer.DEFAULT_STRENGTH.toFloat()) }
 
     LaunchedEffect(itemId) {
         item = container.repository.getItem(itemId)
@@ -192,7 +198,7 @@ fun ScanViewerScreen(
             }
             val map = linkedMapOf<ScanFilter, Bitmap>()
             ScanFilter.entries.forEach { f ->
-                map[f] = ImageEnhancer.applyFilter(tiny, f, 48)
+                map[f] = ImageEnhancer.applyFilter(tiny, f, ImageEnhancer.DEFAULT_STRENGTH)
             }
             tiny.recycle()
             map
@@ -235,26 +241,45 @@ fun ScanViewerScreen(
         panY = 0f
     }
 
-    LaunchedEffect(lensMode, activePage?.originalPath, activePage?.processedPath, activePage?.rotationDeg) {
+    LaunchedEffect(lensMode, activePage?.id, activePage?.processedPath, activePage?.originalPath, activePage?.rotationDeg) {
         if (!lensMode) {
             selectedWordIndices.clear()
             return@LaunchedEffect
         }
         val target = activePage ?: return@LaunchedEffect
         if (ocrWords.isNotEmpty()) return@LaunchedEffect
-        busyLabel = "DETECTING TEXT"
+        busyLabel = "FINDING TEXT"
         runCatching {
             val includeHi = container.prefsStore.load().hindiOcrEnabled
-            val ocrSrc = if (File(target.originalPath).exists()) target.originalPath else target.processedPath
-            container.ocrEngine.extractWithBoxes(ocrSrc, includeHi, target.rotationDeg, highPrecision = true)
+            val useProcessed = File(target.processedPath).exists() &&
+                target.filterName != ScanFilter.BW.name &&
+                target.filterName != ScanFilter.INVERT.name
+            // processedPath already has rotationDeg baked in; never double-rotate it.
+            val primaryPath = if (useProcessed) target.processedPath else target.originalPath
+            val primaryRot = if (useProcessed) 0 else target.rotationDeg
+            val fallbackPath = if (useProcessed) target.originalPath else target.processedPath
+            val fallbackRot = if (useProcessed) target.rotationDeg else 0
+            container.ocrEngine.extractWithBoxes(
+                imagePath = primaryPath,
+                includeHindi = includeHi,
+                rotationDeg = primaryRot,
+                highPrecision = true,
+                fallbackPath = fallbackPath,
+                fallbackRotationDeg = fallbackRot
+            )
         }.onSuccess { res ->
             ocrWords = res.words
             ocrOutput = res.fullText
-            if (res.words.isEmpty()) {
+            if (res.words.isNotEmpty()) {
+                val updated = pages.map { if (it.id == target.id) it.copy(ocrText = res.fullText) else it }
+                container.repository.updateScanPages(itemId, updated)
+            } else {
                 Toast.makeText(context, "No text found on this page", Toast.LENGTH_SHORT).show()
+                lensMode = false
             }
         }.onFailure { err ->
             Toast.makeText(context, err.message ?: "OCR failed", Toast.LENGTH_SHORT).show()
+            lensMode = false
         }
         busyLabel = null
     }
@@ -402,29 +427,18 @@ fun ScanViewerScreen(
     }
 
     if (showRenameDialog && item != null) {
-        var newName by remember(item) { mutableStateOf(item!!.title) }
-        Dialog(onDismissRequest = { showRenameDialog = false }) {
-            G1BentoCard(contentPadding = PaddingValues(G1Spacing.cardPaddingLarge)) {
-                Text("Rename scan", style = G1Type.displayCard, color = colors.onCardPrimary)
-                Spacer(modifier = Modifier.height(G1Spacing.md))
-                OutlinedTextField(
-                    value = newName,
-                    onValueChange = { newName = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(G1Spacing.md))
-                Row(horizontalArrangement = Arrangement.spacedBy(G1Spacing.sm)) {
-                    G1PillButton("Cancel", onClick = { showRenameDialog = false }, inverted = false, modifier = Modifier.weight(1f))
-                    G1PillButton("Save", onClick = {
-                        val updated = item!!.copy(title = newName.trim().ifEmpty { item!!.title })
-                        item = updated
-                        scope.launch { container.repository.saveItem(updated) }
-                        showRenameDialog = false
-                    }, modifier = Modifier.weight(1f))
-                }
+        G1RenameDialog(
+            title = "Rename scan",
+            initialValue = item!!.title,
+            placeholder = "Enter name",
+            onDismiss = { showRenameDialog = false },
+            onSave = { name ->
+                val updated = item!!.copy(title = name)
+                item = updated
+                scope.launch { container.repository.saveItem(updated) }
+                showRenameDialog = false
             }
-        }
+        )
     }
 
     if (showOcrSheet) {
@@ -646,7 +660,7 @@ fun ScanViewerScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    ToolGridCircle(Icons.Rounded.AutoAwesome, "AI Notes", Modifier.weight(1f)) {
+                    ToolGridCircle(Icons.Rounded.AutoAwesome, "AI Helper", Modifier.weight(1f)) {
                         showMoreSheet = false
                         onSendImagesToAi(pages.take(4).map { it.processedPath }, pages.joinToString("\n") { it.ocrText })
                     }
@@ -953,17 +967,17 @@ fun ScanViewerScreen(
                                     val rh = (w.box.bottom - w.box.top) * imgH
                                     val isSel = idx in selectedWordIndices
                                     drawRoundRect(
-                                        color = if (isSel) AccentRed.copy(alpha = 0.40f) else Color(0x45FFFFFF),
+                                        color = if (isSel) AccentRed.copy(alpha = 0.36f) else Color(0x4038BDF8),
                                         topLeft = Offset(l - 3f, t - 2f),
                                         size = Size(rw + 6f, rh + 4f),
                                         cornerRadius = CornerRadius(6f, 6f)
                                     )
                                     drawRoundRect(
-                                        color = if (isSel) AccentRed else Color(0x99FFFFFF),
+                                        color = if (isSel) AccentRed else Color(0xCC0284C7),
                                         topLeft = Offset(l - 3f, t - 2f),
                                         size = Size(rw + 6f, rh + 4f),
                                         cornerRadius = CornerRadius(6f, 6f),
-                                        style = Stroke(width = if (isSel) 2.5f else 1.2f)
+                                        style = Stroke(width = if (isSel) 2.5f else 1.4f)
                                     )
                                 }
                             }
@@ -1029,38 +1043,13 @@ fun ScanViewerScreen(
                             }
                         }
                     }
-                    if (activePage != null) {
+                    if (activePage != null && !lensMode) {
                         Row(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .padding(2.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Surface(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable {
-                                    lensMode = !lensMode
-                                    if (lensMode) {
-                                        zoomScale = 1f
-                                        panX = 0f
-                                        panY = 0f
-                                    }
-                                },
-                                shape = CircleShape,
-                                color = if (lensMode) colors.cardInverted else colors.cardPrimary,
-                                contentColor = if (lensMode) colors.onCardInverted else colors.onCardPrimary,
-                                border = BorderStroke(1.dp, colors.hairlineOnPrimary)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(Icons.Rounded.TextFields, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Text(if (lensMode) "Lens on" else "Select text", style = G1Type.label)
-                                }
-                            }
                             Surface(
                                 modifier = Modifier
                                     .clip(CircleShape)
@@ -1083,13 +1072,15 @@ fun ScanViewerScreen(
                     }
                     if (lensMode) {
                         val selText = selectedWordIndices.sorted().mapNotNull { ocrWords.getOrNull(it)?.text }.joinToString(" ")
+                        val copyLabel = if (selectedWordIndices.isEmpty()) "Copy all" else "Copy (${selectedWordIndices.size})"
                         Surface(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(bottom = 8.dp),
                             shape = RoundedCornerShape(G1Radius.pill),
                             color = colors.cardPrimary,
-                            border = BorderStroke(1.dp, colors.hairlineOnPrimary)
+                            border = BorderStroke(1.dp, colors.hairlineOnPrimary),
+                            shadowElevation = 4.dp
                         ) {
                             Row(
                                 modifier = Modifier
@@ -1098,7 +1089,7 @@ fun ScanViewerScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                G1FilterChip("Copy (${selectedWordIndices.size})", selected = selText.isNotEmpty(), onClick = {
+                                G1FilterChip(copyLabel, selected = true, onClick = {
                                     val copyText = if (selText.isNotEmpty()) selText else ocrOutput
                                     if (copyText.isNotBlank()) {
                                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -1106,16 +1097,27 @@ fun ScanViewerScreen(
                                         Toast.makeText(context, "Copied text", Toast.LENGTH_SHORT).show()
                                     }
                                 })
-                                G1FilterChip("All", selected = false, onClick = {
-                                    selectedWordIndices.clear()
-                                    ocrWords.indices.forEach { selectedWordIndices.add(it) }
-                                })
-                                G1FilterChip("Note", selected = false, onClick = {
+                                G1FilterChip(
+                                    if (selectedWordIndices.size == ocrWords.size && ocrWords.isNotEmpty()) "None" else "All",
+                                    selected = false,
+                                    onClick = {
+                                        if (selectedWordIndices.size == ocrWords.size) {
+                                            selectedWordIndices.clear()
+                                        } else {
+                                            selectedWordIndices.clear()
+                                            ocrWords.indices.forEach { selectedWordIndices.add(it) }
+                                        }
+                                    }
+                                )
+                                G1FilterChip("Save", selected = false, onClick = {
                                     val useText = selText.ifBlank { ocrOutput }
-                                    if (useText.isNotBlank()) onSendTextToNote(item?.title ?: "OCR Note", useText)
+                                    if (useText.isNotBlank()) onSendTextToNote(item?.title ?: "OCR Scan", useText)
                                 })
-                                G1FilterChip("Clear", selected = false, onClick = { selectedWordIndices.clear() })
-                                G1FilterChip("Off", selected = false, onClick = { lensMode = false })
+                                G1FilterChip("Doc", selected = false, onClick = {
+                                    val useText = selText.ifBlank { ocrOutput }
+                                    if (useText.isNotBlank()) onSendTextToDoc(item?.title ?: "OCR Doc", useText)
+                                })
+                                G1FilterChip("Done", selected = false, onClick = { lensMode = false })
                             }
                         }
                     }
@@ -1188,7 +1190,12 @@ fun ScanViewerScreen(
                 }
             }
 
-            if (showFilterDrawer && activePage != null) {
+            AnimatedVisibility(
+                visible = showFilterDrawer && activePage != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                activePage?.let { currentActivePage ->
                 G1BentoCard(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1277,9 +1284,9 @@ fun ScanViewerScreen(
                                         busyLabel = "REVERTING"
                                         scope.launch {
                                             val updated = pages.map { p ->
-                                                if (applyToAll || p.id == activePage.id) {
+                                                if (applyToAll || p.id == currentActivePage.id) {
                                                     val out = container.fileStore.newScanFile("orig", "jpg")
-                                                    ImageEnhancer.applyFilterToFile(p.originalPath, out, ScanFilter.ORIGINAL, 76, p.rotationDeg)
+                                                    ImageEnhancer.applyFilterToFile(p.originalPath, out, ScanFilter.ORIGINAL, ImageEnhancer.DEFAULT_STRENGTH, p.rotationDeg)
                                                     p.copy(processedPath = out.absolutePath, filterName = ScanFilter.ORIGINAL.name)
                                                 } else p
                                             }
@@ -1301,7 +1308,7 @@ fun ScanViewerScreen(
                                     val all = applyToAll
                                     scope.launch {
                                         val updated = pages.map { p ->
-                                            if (all || p.id == activePage.id) {
+                                            if (all || p.id == currentActivePage.id) {
                                                 val out = container.fileStore.newScanFile("flt", "jpg")
                                                 ImageEnhancer.applyFilterToFile(p.originalPath, out, chosen, str, p.rotationDeg)
                                                 p.copy(
@@ -1320,6 +1327,7 @@ fun ScanViewerScreen(
                             )
                         }
                     }
+                }
                 }
             }
 
@@ -1359,9 +1367,17 @@ fun ScanViewerScreen(
                     ViewerBarBtn(Icons.Rounded.AutoAwesome, "Filter") {
                         showFilterDrawer = !showFilterDrawer
                     }
-                    ViewerBarBtn(Icons.Rounded.TextFields, "OCR") {
-                        ocrOutput = pages.getOrNull(safeIndex)?.ocrText.orEmpty()
-                        showOcrSheet = true
+                    ViewerBarBtn(Icons.Rounded.TextFields, if (lensMode) "OCR On" else "OCR") {
+                        // Directly highlight detected words inline on the page — no modal required!
+                        compareOriginal = false
+                        showFilterDrawer = false
+                        gridMode = false
+                        lensMode = !lensMode
+                        if (lensMode) {
+                            zoomScale = 1f
+                            panX = 0f
+                            panY = 0f
+                        }
                     }
                     ViewerBarBtn(Icons.Rounded.IosShare, "Export") {
                         showExportSheet = true

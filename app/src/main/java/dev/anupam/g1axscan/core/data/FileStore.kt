@@ -130,10 +130,15 @@ class FileStore(private val context: Context) {
 
     fun saveImageToGallery(source: File, displayName: String): Boolean {
         return runCatching {
+            val mimeType = when (source.extension.lowercase(Locale.ENGLISH)) {
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                else -> "image/jpeg"
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    put(MediaStore.Images.Media.MIME_TYPE, mimeType)
                     put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/G1axScan")
                     put(MediaStore.Images.Media.IS_PENDING, 1)
                 }

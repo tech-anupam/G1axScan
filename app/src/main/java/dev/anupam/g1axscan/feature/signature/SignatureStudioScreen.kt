@@ -33,8 +33,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material3.Icon
@@ -130,6 +132,9 @@ fun SignatureStudioScreen(
     var mode by remember { mutableStateOf("TYPE") }
     var typedName by remember { mutableStateOf("Anupam") }
     var selectedFontIdx by remember { mutableIntStateOf(0) }
+    var customFontFamilyName by remember { mutableStateOf<String?>(null) }
+    var customTypeface by remember { mutableStateOf<Typeface?>(null) }
+    var showGoogleFonts by remember { mutableStateOf(false) }
     var selectedInkIdx by remember { mutableIntStateOf(0) }
     var fontSizeSp by remember { mutableFloatStateOf(46f) }
     var strokeWidth by remember { mutableFloatStateOf(8f) }
@@ -143,6 +148,22 @@ fun SignatureStudioScreen(
 
     val inkColor = inkColors[selectedInkIdx].second
     val activeFont = fonts[selectedFontIdx]
+    val activeDisplayFontFamily = remember(selectedFontIdx, customTypeface) {
+        customTypeface?.let { FontFamily(it) } ?: activeFont.fontFamily
+    }
+    val activeFontLabel = customFontFamilyName ?: activeFont.label
+
+    if (showGoogleFonts) {
+        GoogleFontsPickerSheet(
+            sampleText = typedName,
+            activeFontFamilyName = customFontFamilyName,
+            onDismiss = { showGoogleFonts = false },
+            onSelectFont = { family, typeface ->
+                customFontFamilyName = family
+                customTypeface = typeface
+            }
+        )
+    }
 
     fun renderSignatureBitmap(whiteBg: Boolean): Bitmap {
         val w = 1200
@@ -170,7 +191,7 @@ fun SignatureStudioScreen(
                 }
             }
         } else {
-            val tf = ResourcesCompat.getFont(context, activeFont.resId) ?: Typeface.SERIF
+            val tf = customTypeface ?: ResourcesCompat.getFont(context, activeFont.resId) ?: Typeface.SERIF
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = inkColor
                 typeface = tf
@@ -303,7 +324,7 @@ fun SignatureStudioScreen(
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = colors.textPrimary)
                 }
-                Text("SIGN STUDIO", style = G1Type.displayPage, color = colors.textPrimary)
+                Text("SIGNATURE", style = G1Type.displayPage, color = colors.textPrimary)
             }
         }
 
@@ -336,7 +357,7 @@ fun SignatureStudioScreen(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = typedName.ifBlank { "Signature" },
-                                fontFamily = activeFont.fontFamily,
+                                fontFamily = activeDisplayFontFamily,
                                 fontSize = fontSizeSp.sp,
                                 color = Color(inkColor)
                             )
@@ -350,18 +371,47 @@ fun SignatureStudioScreen(
                         }
                     }
                     Spacer(modifier = Modifier.height(G1Spacing.sm))
-                    Text("Handwritten fonts (offline)", style = G1Type.monoLabel, color = colors.onCardPrimaryMuted)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Fonts ($activeFontLabel)", style = G1Type.monoLabel, color = colors.onCardPrimaryMuted)
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(G1Radius.pill))
+                                .clickable { showGoogleFonts = true },
+                            shape = RoundedCornerShape(G1Radius.pill),
+                            color = colors.cardSubtle,
+                            contentColor = colors.onCardPrimary,
+                            border = BorderStroke(1.dp, colors.hairlineOnPrimary)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Rounded.FontDownload, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Text("More fonts", style = G1Type.label)
+                                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         fonts.forEachIndexed { idx, f ->
-                            val sel = idx == selectedFontIdx
+                            val sel = customTypeface == null && idx == selectedFontIdx
                             Surface(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(G1Radius.md))
-                                    .clickable { selectedFontIdx = idx },
+                                    .clickable {
+                                        customTypeface = null
+                                        customFontFamilyName = null
+                                        selectedFontIdx = idx
+                                    },
                                 shape = RoundedCornerShape(G1Radius.md),
                                 color = if (sel) colors.cardInverted else colors.cardSubtle,
                                 contentColor = if (sel) colors.onCardInverted else colors.onCardPrimary,
@@ -491,7 +541,7 @@ fun SignatureStudioScreen(
                     G1Switch(checked = transparentPng, onCheckedChange = { transparentPng = it })
                 }
                 Spacer(modifier = Modifier.height(G1Spacing.sm))
-                Text("Portal image size limit", style = G1Type.monoLabel, color = colors.onCardPrimaryMuted)
+                Text("Max file size (optional)", style = G1Type.monoLabel, color = colors.onCardPrimaryMuted)
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),

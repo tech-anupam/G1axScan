@@ -70,6 +70,7 @@ fun G1RootShell(
     val scope = rememberCoroutineScope()
     var currentTab by remember { mutableStateOf(G1Destination.HOME) }
     var scanMode by remember { mutableStateOf(ScanCaptureMode.SINGLE) }
+    var scanInitialFilterOverride by remember { mutableStateOf<ScanFilter?>(null) }
     var scanTargetFolder by remember { mutableStateOf<String?>(null) }
     var scanAppendItemId by remember { mutableStateOf<String?>(null) }
     var overlay by remember { mutableStateOf<OverlayRoute?>(null) }
@@ -116,7 +117,7 @@ fun G1RootShell(
             if (pages.isNotEmpty()) {
                 val item = container.repository.createScanItem("Shared scan", null, pages)
                 Toast.makeText(context, "Imported ${pages.size} image(s)", Toast.LENGTH_SHORT).show()
-                overlay = OverlayRoute.ScanViewer(item.id, openFilters = true)
+                overlay = OverlayRoute.ScanViewer(item.id, openFilters = false)
             }
         }
     }
@@ -252,21 +253,32 @@ fun G1RootShell(
                             container = container,
                             onOpenScanMode = { mode ->
                                 scanAppendItemId = null
+                                scanInitialFilterOverride = null
                                 scanMode = mode
+                                scanTargetFolder = null
+                                currentTab = G1Destination.SCAN
+                            },
+                            onOpenPhotoScan = {
+                                scanAppendItemId = null
+                                scanInitialFilterOverride = ScanFilter.PHOTO
+                                scanMode = ScanCaptureMode.SINGLE
                                 scanTargetFolder = null
                                 currentTab = G1Destination.SCAN
                             },
                             onAddFromCamera = { targetId ->
                                 scanAppendItemId = targetId
+                                scanInitialFilterOverride = null
                                 scanMode = ScanCaptureMode.SINGLE
                                 scanTargetFolder = null
                                 currentTab = G1Destination.SCAN
                             },
                             onOpenFiles = { currentTab = G1Destination.FILES },
-                            onOpenPdfTools = { overlay = OverlayRoute.PdfTools(initialMode = PdfToolMode.COMPRESS) },
+                            onOpenPdfTool = { mode -> overlay = OverlayRoute.PdfTools(initialMode = mode) },
                             onOpenTargetKb = { overlay = OverlayRoute.PdfTools(initialMode = PdfToolMode.TARGET_KB) },
                             onOpenSignatureStudio = { overlay = OverlayRoute.SignatureStudio },
                             onOpenAi = { overlay = OverlayRoute.AiStudy(emptyList(), "") },
+                            onCreateDoc = { createAndOpenDoc("New doc", "", null) },
+                            onCreateSheet = { createAndOpenSheet() },
                             onOpenItem = { openWorkspaceItem(it) },
                             onOpenSettings = { currentTab = G1Destination.SETTINGS }
                         )
@@ -285,36 +297,41 @@ fun G1RootShell(
                         G1Destination.SCAN -> ScanScreen(
                             container = container,
                             initialMode = scanMode,
+                            initialFilterOverride = scanInitialFilterOverride,
                             targetFolderId = scanTargetFolder,
                             appendToItemId = scanAppendItemId,
                             onClose = {
                                 scanAppendItemId = null
+                                scanInitialFilterOverride = null
                                 currentTab = G1Destination.HOME
                             },
                             onScanCreated = { id, openFilters ->
                                 scanAppendItemId = null
+                                scanInitialFilterOverride = null
                                 overlay = OverlayRoute.ScanViewer(id, openFilters)
                             },
                             onCreateNoteFromText = { t, b ->
                                 createAndOpenNote(t, b, scanTargetFolder)
-                                Toast.makeText(context, "Saved QR to Note", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Saved QR to Scans", Toast.LENGTH_SHORT).show()
                             }
                         )
                         G1Destination.FILES -> FilesScreen(
                             container = container,
                             onOpenScan = {
                                 scanAppendItemId = null
+                                scanInitialFilterOverride = null
                                 scanMode = ScanCaptureMode.SINGLE
                                 scanTargetFolder = null
                                 currentTab = G1Destination.SCAN
                             },
                             onAddFromCamera = { targetId ->
                                 scanAppendItemId = targetId
+                                scanInitialFilterOverride = null
                                 scanMode = ScanCaptureMode.SINGLE
                                 scanTargetFolder = null
                                 currentTab = G1Destination.SCAN
                             },
-                            onOpenPdfTools = { overlay = OverlayRoute.PdfTools() },
+                            onOpenPdfTool = { mode -> overlay = OverlayRoute.PdfTools(initialMode = mode) },
                             onOpenItem = { openWorkspaceItem(it) },
                             onCreateDoc = { createAndOpenDoc("New doc", "", null) },
                             onCreateSheet = { createAndOpenSheet() },

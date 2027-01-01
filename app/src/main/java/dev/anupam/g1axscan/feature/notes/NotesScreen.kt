@@ -29,15 +29,22 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DriveFileMove
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -66,17 +73,22 @@ import dev.anupam.g1axscan.core.data.WorkspaceItemEntity
 import dev.anupam.g1axscan.core.designsystem.AccentRed
 import dev.anupam.g1axscan.core.designsystem.G1AddFolderCard
 import dev.anupam.g1axscan.core.designsystem.G1BentoCard
+import dev.anupam.g1axscan.core.designsystem.G1ConfirmDeleteDialog
 import dev.anupam.g1axscan.core.designsystem.G1EmptyState
 import dev.anupam.g1axscan.core.designsystem.G1FilterChip
 import dev.anupam.g1axscan.core.designsystem.G1FolderCard
+import dev.anupam.g1axscan.core.designsystem.G1FolderPickerDialog
 import dev.anupam.g1axscan.core.designsystem.G1PillButton
 import dev.anupam.g1axscan.core.designsystem.G1Radius
+import dev.anupam.g1axscan.core.designsystem.G1RenameDialog
 import dev.anupam.g1axscan.core.designsystem.G1SearchBar
 import dev.anupam.g1axscan.core.designsystem.G1Spacing
 import dev.anupam.g1axscan.core.designsystem.G1StatusDot
+import dev.anupam.g1axscan.core.designsystem.G1TagsDialog
 import dev.anupam.g1axscan.core.designsystem.G1Theme
 import dev.anupam.g1axscan.core.designsystem.G1Type
 import dev.anupam.g1axscan.core.engine.ImageEnhancer
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -103,8 +115,11 @@ fun NotesScreen(
     var renameFolderTarget by remember { mutableStateOf<FolderEntity?>(null) }
     var moveFolderTarget by remember { mutableStateOf<FolderEntity?>(null) }
     var itemMenuTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
+    var renameItemTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
     var moveItemTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
     var tagItemTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
+    var deleteItemTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
+    var deleteFolderTarget by remember { mutableStateOf<FolderEntity?>(null) }
 
     val folderMap = remember(allFolders) { allFolders.associateBy { it.id } }
     val breadcrumb = remember(currentFolderId, folderMap) {
@@ -148,116 +163,117 @@ fun NotesScreen(
     }
 
     if (showNewFolder) {
-        var name by remember { mutableStateOf("") }
-        Dialog(onDismissRequest = { showNewFolder = false }) {
-            G1BentoCard(contentPadding = PaddingValues(G1Spacing.cardPaddingLarge)) {
-                val levelLabel = when (breadcrumb.size) {
-                    0 -> "New Subject"
-                    1 -> "New Chapter"
-                    2 -> "New Topic"
-                    else -> "New Subfolder"
-                }
-                Text(levelLabel, style = G1Type.displayCard, color = colors.onCardPrimary)
-                Spacer(modifier = Modifier.height(G1Spacing.md))
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    placeholder = { Text("Folder name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(G1Spacing.md))
-                Row(horizontalArrangement = Arrangement.spacedBy(G1Spacing.sm)) {
-                    G1PillButton("Cancel", onClick = { showNewFolder = false }, inverted = false, modifier = Modifier.weight(1f))
-                    G1PillButton("Create", onClick = {
-                        scope.launch { container.repository.createFolder(name, currentFolderId) }
-                        showNewFolder = false
-                    }, modifier = Modifier.weight(1f))
-                }
-            }
+        val levelLabel = when (breadcrumb.size) {
+            0 -> "New Subject"
+            1 -> "New Chapter"
+            2 -> "New Topic"
+            else -> "New Subfolder"
         }
+        G1RenameDialog(
+            title = levelLabel,
+            initialValue = "",
+            placeholder = "Folder name",
+            onDismiss = { showNewFolder = false },
+            onSave = { name ->
+                scope.launch { container.repository.createFolder(name, currentFolderId) }
+                showNewFolder = false
+            }
+        )
     }
 
     renameFolderTarget?.let { target ->
-        var name by remember(target) { mutableStateOf(target.name) }
-        Dialog(onDismissRequest = { renameFolderTarget = null }) {
-            G1BentoCard(contentPadding = PaddingValues(G1Spacing.cardPaddingLarge)) {
-                Text("Rename folder", style = G1Type.displayCard, color = colors.onCardPrimary)
-                Spacer(modifier = Modifier.height(G1Spacing.md))
-                OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Spacer(modifier = Modifier.height(G1Spacing.md))
-                Row(horizontalArrangement = Arrangement.spacedBy(G1Spacing.sm)) {
-                    G1PillButton("Cancel", onClick = { renameFolderTarget = null }, inverted = false, modifier = Modifier.weight(1f))
-                    G1PillButton("Save", onClick = {
-                        scope.launch { container.repository.renameFolder(target, name) }
-                        renameFolderTarget = null
-                    }, modifier = Modifier.weight(1f))
-                }
+        G1RenameDialog(
+            title = "Rename folder",
+            initialValue = target.name,
+            placeholder = "Folder name",
+            onDismiss = { renameFolderTarget = null },
+            onSave = { name ->
+                scope.launch { container.repository.renameFolder(target, name) }
+                renameFolderTarget = null
             }
-        }
+        )
+    }
+
+    deleteFolderTarget?.let { target ->
+        G1ConfirmDeleteDialog(
+            title = "Delete folder?",
+            message = "Remove \"${target.name}\" and its organization. Keep important files safe first.",
+            onDismiss = { deleteFolderTarget = null },
+            onConfirm = {
+                scope.launch { container.repository.deleteFolder(target) }
+                deleteFolderTarget = null
+            }
+        )
     }
 
     moveFolderTarget?.let { target ->
-        Dialog(onDismissRequest = { moveFolderTarget = null }) {
-            G1BentoCard(contentPadding = PaddingValues(G1Spacing.cardPaddingLarge)) {
-                Text("Move folder", style = G1Type.displayCard, color = colors.onCardPrimary)
-                Spacer(modifier = Modifier.height(G1Spacing.sm))
-                G1PillButton("Root (Top level)", inverted = target.parentId == null, onClick = {
-                    scope.launch { container.repository.moveFolder(target, null) }
-                    moveFolderTarget = null
-                }, modifier = Modifier.fillMaxWidth())
-                Spacer(modifier = Modifier.height(G1Spacing.xs))
-                allFolders.filter { it.id != target.id }.take(6).forEach { dest ->
-                    G1PillButton(dest.name, inverted = target.parentId == dest.id, onClick = {
-                        scope.launch { container.repository.moveFolder(target, dest.id) }
-                        moveFolderTarget = null
-                    }, modifier = Modifier.fillMaxWidth())
-                    Spacer(modifier = Modifier.height(G1Spacing.xs))
-                }
+        G1FolderPickerDialog(
+            title = "Move folder",
+            folders = allFolders,
+            currentFolderId = target.parentId,
+            excludeFolderId = target.id,
+            rootLabel = "Main (Top level)",
+            onDismiss = { moveFolderTarget = null },
+            onSelect = { destId ->
+                scope.launch { container.repository.moveFolder(target, destId) }
+                moveFolderTarget = null
+            },
+            onCreateFolder = { name ->
+                scope.launch { container.repository.createFolder(name, currentFolderId) }
             }
-        }
+        )
+    }
+
+    renameItemTarget?.let { target ->
+        G1RenameDialog(
+            title = "Rename ${target.itemType.label.lowercase()}",
+            initialValue = target.title,
+            placeholder = "Enter title",
+            onDismiss = { renameItemTarget = null },
+            onSave = { name ->
+                scope.launch { container.repository.saveItem(target.copy(title = name)) }
+                renameItemTarget = null
+            }
+        )
     }
 
     moveItemTarget?.let { target ->
-        Dialog(onDismissRequest = { moveItemTarget = null }) {
-            G1BentoCard(contentPadding = PaddingValues(G1Spacing.cardPaddingLarge)) {
-                Text("Move item", style = G1Type.displayCard, color = colors.onCardPrimary)
-                Spacer(modifier = Modifier.height(G1Spacing.sm))
-                G1PillButton("Root (No folder)", inverted = target.folderId == null, onClick = {
-                    scope.launch { container.repository.saveItem(target.copy(folderId = null)) }
-                    moveItemTarget = null
-                }, modifier = Modifier.fillMaxWidth())
-                Spacer(modifier = Modifier.height(G1Spacing.xs))
-                allFolders.take(6).forEach { dest ->
-                    G1PillButton(dest.name, inverted = target.folderId == dest.id, onClick = {
-                        scope.launch { container.repository.saveItem(target.copy(folderId = dest.id)) }
-                        moveItemTarget = null
-                    }, modifier = Modifier.fillMaxWidth())
-                    Spacer(modifier = Modifier.height(G1Spacing.xs))
-                }
+        G1FolderPickerDialog(
+            title = "Move to folder",
+            folders = allFolders,
+            currentFolderId = target.folderId,
+            onDismiss = { moveItemTarget = null },
+            onSelect = { destId ->
+                scope.launch { container.repository.saveItem(target.copy(folderId = destId)) }
+                moveItemTarget = null
+            },
+            onCreateFolder = { name ->
+                scope.launch { container.repository.createFolder(name, currentFolderId) }
             }
-        }
+        )
     }
 
     tagItemTarget?.let { target ->
-        var csv by remember(target) { mutableStateOf(target.tagsCsv) }
-        Dialog(onDismissRequest = { tagItemTarget = null }) {
-            G1BentoCard(contentPadding = PaddingValues(G1Spacing.cardPaddingLarge)) {
-                Text("Edit tags", style = G1Type.displayCard, color = colors.onCardPrimary)
-                Spacer(modifier = Modifier.height(G1Spacing.xs))
-                Text("Comma separated, e.g. exam, unit2, important", style = G1Type.caption, color = colors.onCardPrimaryMuted)
-                Spacer(modifier = Modifier.height(G1Spacing.sm))
-                OutlinedTextField(value = csv, onValueChange = { csv = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Spacer(modifier = Modifier.height(G1Spacing.md))
-                Row(horizontalArrangement = Arrangement.spacedBy(G1Spacing.sm)) {
-                    G1PillButton("Cancel", onClick = { tagItemTarget = null }, inverted = false, modifier = Modifier.weight(1f))
-                    G1PillButton("Save", onClick = {
-                        scope.launch { container.repository.saveItem(target.copy(tagsCsv = csv)) }
-                        tagItemTarget = null
-                    }, modifier = Modifier.weight(1f))
-                }
+        G1TagsDialog(
+            initialCsv = target.tagsCsv,
+            onDismiss = { tagItemTarget = null },
+            onSave = { csv ->
+                scope.launch { container.repository.saveItem(target.copy(tagsCsv = csv)) }
+                tagItemTarget = null
             }
-        }
+        )
+    }
+
+    deleteItemTarget?.let { target ->
+        G1ConfirmDeleteDialog(
+            title = "Delete item?",
+            message = "Delete \"${target.title}\" from this device?",
+            onDismiss = { deleteItemTarget = null },
+            onConfirm = {
+                scope.launch { container.repository.deleteItem(target) }
+                deleteItemTarget = null
+            }
+        )
     }
 
     val folderEntries = remember(childFolders) {
@@ -297,7 +313,7 @@ fun NotesScreen(
                         )
                     }
                     Text(
-                        text = breadcrumb.lastOrNull()?.name?.uppercase() ?: "NOTES",
+                        text = breadcrumb.lastOrNull()?.name?.uppercase() ?: "SCANS",
                         style = G1Type.displayPage,
                         color = colors.textPrimary,
                         maxLines = 1,
@@ -396,46 +412,62 @@ fun NotesScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.End
                             ) {
-                                Text(
-                                    text = "Options",
-                                    style = G1Type.monoLabel,
-                                    color = colors.textMuted,
-                                    modifier = Modifier
-                                        .clickable { folderMenuTarget = folder }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                                DropdownMenu(
-                                    expanded = folderMenuTarget?.id == folder.id,
-                                    onDismissRequest = { folderMenuTarget = null }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text(if (folder.pinned) "Unpin" else "Pin") },
-                                        onClick = {
-                                            folderMenuTarget = null
-                                            scope.launch { container.repository.toggleFolderPin(folder) }
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Rename") },
-                                        onClick = {
-                                            folderMenuTarget = null
-                                            renameFolderTarget = folder
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Move") },
-                                        onClick = {
-                                            folderMenuTarget = null
-                                            moveFolderTarget = folder
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Delete") },
-                                        onClick = {
-                                            folderMenuTarget = null
-                                            scope.launch { container.repository.deleteFolder(folder) }
-                                        }
-                                    )
+                                Box {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .clickable { folderMenuTarget = folder },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MoreVert,
+                                            contentDescription = "Folder options",
+                                            tint = colors.textMuted,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = folderMenuTarget?.id == folder.id,
+                                        onDismissRequest = { folderMenuTarget = null },
+                                        containerColor = colors.cardPrimary,
+                                        shape = RoundedCornerShape(G1Radius.md),
+                                        border = BorderStroke(1.dp, colors.hairlineOnPrimary)
+                                    ) {
+                                        DropdownMenuItem(
+                                            leadingIcon = { Icon(Icons.Rounded.PushPin, contentDescription = null, tint = colors.onCardPrimary, modifier = Modifier.size(18.dp)) },
+                                            text = { Text(if (folder.pinned) "Unpin" else "Pin", color = colors.onCardPrimary, style = G1Type.bodyMedium) },
+                                            onClick = {
+                                                folderMenuTarget = null
+                                                scope.launch { container.repository.toggleFolderPin(folder) }
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, tint = colors.onCardPrimary, modifier = Modifier.size(18.dp)) },
+                                            text = { Text("Rename", color = colors.onCardPrimary, style = G1Type.bodyMedium) },
+                                            onClick = {
+                                                folderMenuTarget = null
+                                                renameFolderTarget = folder
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            leadingIcon = { Icon(Icons.Rounded.DriveFileMove, contentDescription = null, tint = colors.onCardPrimary, modifier = Modifier.size(18.dp)) },
+                                            text = { Text("Move", color = colors.onCardPrimary, style = G1Type.bodyMedium) },
+                                            onClick = {
+                                                folderMenuTarget = null
+                                                moveFolderTarget = folder
+                                            }
+                                        )
+                                        HorizontalDivider(color = colors.hairlineOnPrimary)
+                                        DropdownMenuItem(
+                                            leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = AccentRed, modifier = Modifier.size(18.dp)) },
+                                            text = { Text("Delete", color = AccentRed, style = G1Type.bodyMedium) },
+                                            onClick = {
+                                                folderMenuTarget = null
+                                                deleteFolderTarget = folder
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -467,6 +499,17 @@ fun NotesScreen(
                         itemMenuTarget = null
                         scope.launch { container.repository.saveItem(item.copy(pinned = !item.pinned)) }
                     },
+                    onRename = {
+                        itemMenuTarget = null
+                        renameItemTarget = item
+                    },
+                    onShare = if (item.filePath.isNotBlank() && File(item.filePath).exists()) {
+                        {
+                            itemMenuTarget = null
+                            val mime = if (item.itemType == ItemType.PDF) "application/pdf" else "image/jpeg"
+                            container.fileStore.shareFile(File(item.filePath), mime)
+                        }
+                    } else null,
                     onMove = {
                         itemMenuTarget = null
                         moveItemTarget = item
@@ -477,7 +520,7 @@ fun NotesScreen(
                     },
                     onDelete = {
                         itemMenuTarget = null
-                        scope.launch { container.repository.deleteItem(item) }
+                        deleteItemTarget = item
                     }
                 )
             }
@@ -509,7 +552,9 @@ fun WorkspaceItemRow(
     onDelete: () -> Unit,
     selected: Boolean = false,
     onLongClick: (() -> Unit)? = null,
-    onQuickAddPages: (() -> Unit)? = null
+    onQuickAddPages: (() -> Unit)? = null,
+    onRename: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null
 ) {
     val colors = G1Theme.colors
     var thumb by remember(item.filePath) { mutableStateOf<Bitmap?>(null) }
@@ -639,33 +684,53 @@ fun WorkspaceItemRow(
                     DropdownMenu(
                         expanded = expanded,
                         onDismissRequest = onDismissMenu,
-                        containerColor = colors.cardPrimary
+                        containerColor = colors.cardPrimary,
+                        shape = RoundedCornerShape(G1Radius.md),
+                        border = BorderStroke(1.dp, colors.hairlineOnPrimary)
                     ) {
                         DropdownMenuItem(
-                            leadingIcon = { Icon(Icons.Rounded.PushPin, contentDescription = null, tint = colors.onCardPrimary) },
-                            text = { Text(if (item.pinned) "Unpin" else "Pin", color = colors.onCardPrimary) },
+                            leadingIcon = { Icon(Icons.Rounded.PushPin, contentDescription = null, tint = colors.onCardPrimary, modifier = Modifier.size(18.dp)) },
+                            text = { Text(if (item.pinned) "Unpin" else "Pin", color = colors.onCardPrimary, style = G1Type.bodyMedium) },
                             onClick = onTogglePin
                         )
+                        if (onRename != null) {
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, tint = colors.onCardPrimary, modifier = Modifier.size(18.dp)) },
+                                text = { Text("Rename", color = colors.onCardPrimary, style = G1Type.bodyMedium) },
+                                onClick = onRename
+                            )
+                        }
                         if (item.itemType == ItemType.SCAN && onQuickAddPages != null) {
                             DropdownMenuItem(
-                                leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.onCardPrimary) },
-                                text = { Text("Add pages", color = colors.onCardPrimary) },
+                                leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.onCardPrimary, modifier = Modifier.size(18.dp)) },
+                                text = { Text("Add pages", color = colors.onCardPrimary, style = G1Type.bodyMedium) },
                                 onClick = {
                                     onDismissMenu()
                                     onQuickAddPages()
                                 }
                             )
                         }
+                        if (onShare != null) {
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Rounded.IosShare, contentDescription = null, tint = colors.onCardPrimary, modifier = Modifier.size(18.dp)) },
+                                text = { Text("Share", color = colors.onCardPrimary, style = G1Type.bodyMedium) },
+                                onClick = onShare
+                            )
+                        }
                         DropdownMenuItem(
-                            text = { Text("Move to folder", color = colors.onCardPrimary) },
+                            leadingIcon = { Icon(Icons.Rounded.DriveFileMove, contentDescription = null, tint = colors.onCardPrimary, modifier = Modifier.size(18.dp)) },
+                            text = { Text("Move to folder", color = colors.onCardPrimary, style = G1Type.bodyMedium) },
                             onClick = onMove
                         )
                         DropdownMenuItem(
-                            text = { Text("Tags", color = colors.onCardPrimary) },
+                            leadingIcon = { Icon(Icons.Rounded.Label, contentDescription = null, tint = colors.onCardPrimary, modifier = Modifier.size(18.dp)) },
+                            text = { Text("Tags", color = colors.onCardPrimary, style = G1Type.bodyMedium) },
                             onClick = onTags
                         )
+                        HorizontalDivider(color = colors.hairlineOnPrimary)
                         DropdownMenuItem(
-                            text = { Text("Delete", color = AccentRed) },
+                            leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = AccentRed, modifier = Modifier.size(18.dp)) },
+                            text = { Text("Delete", color = AccentRed, style = G1Type.bodyMedium) },
                             onClick = onDelete
                         )
                     }

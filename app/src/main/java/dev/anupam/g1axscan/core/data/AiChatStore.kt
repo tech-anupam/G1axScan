@@ -29,7 +29,9 @@ data class AiQueuedPrompt(
     val target: AiOutputTarget = AiOutputTarget.NOTE,
     val imagePaths: List<String> = emptyList(),
     val syllabus: String = "",
-    val pyq: String = ""
+    val pyq: String = "",
+    val webSearch: Boolean = false,
+    val deepResearch: Boolean = false
 )
 
 data class AiThread(
@@ -107,6 +109,8 @@ class AiChatStore(context: Context) {
                     .put("images", imgs)
                     .put("syllabus", q.syllabus)
                     .put("pyq", q.pyq)
+                    .put("webSearch", q.webSearch)
+                    .put("deepResearch", q.deepResearch)
             )
         }
         return JSONObject()
@@ -151,7 +155,9 @@ class AiChatStore(context: Context) {
                             target = parseTarget(q.optString("target")),
                             imagePaths = decodeStringList(q.optJSONArray("images")),
                             syllabus = q.optString("syllabus", ""),
-                            pyq = q.optString("pyq", "")
+                            pyq = q.optString("pyq", ""),
+                            webSearch = q.optBoolean("webSearch", false),
+                            deepResearch = q.optBoolean("deepResearch", false)
                         )
                     )
                 }

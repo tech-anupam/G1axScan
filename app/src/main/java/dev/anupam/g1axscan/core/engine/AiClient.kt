@@ -26,14 +26,27 @@ data class AiPayload(
     val pyq: String = "",
     val imagePaths: List<String> = emptyList(),
     val outputMode: String = "Chat",
-    val history: List<AiChatTurn> = emptyList()
+    val history: List<AiChatTurn> = emptyList(),
+    val webSearch: Boolean = false,
+    val deepResearch: Boolean = false
 ) {
     fun buildCombinedPrompt(): String = buildString {
-        appendLine("You are G1axScan AI Studio. Produce accurate, clean, practical output.")
-        appendLine("Avoid filler, emojis, and em dashes.")
+        appendLine("You are G1axScan AI Helper. Produce accurate, clean, practical, direct output.")
+        appendLine()
+        appendLine(G1AXSCAN_APP_CONTEXT)
+        appendLine()
+        appendLine("Strict style rules:")
+        appendLine("- Never use em dashes (—) or en dashes (–). Use commas, periods, colons, or plain hyphens (-) instead.")
+        appendLine("- Do not use emojis unless the user explicitly asks for emojis.")
+        appendLine("- Use clean Markdown: # headings, ## subheadings, **bold** key terms, - bullets, numbered lists, inline `code`, and | col | tables.")
+        appendLine("- When creating one or more files (notes, CSV, JSON, HTML, scripts, reports), keep your chat explanation brief and output each file in its own fenced block formatted strictly as:")
+        appendLine("  ```lang file=exact_filename.ext")
+        appendLine("  <file contents>")
+        appendLine("  ```")
+        appendLine("- Never invent G1axScan features that are not listed in the app context above.")
         when (outputMode) {
             "Excel" -> {
-                appendLine("Output STRICTLY clean CSV data inside a ```csv block or raw CSV lines so it imports directly into Excel.")
+                appendLine("Output STRICTLY clean CSV data inside a ```csv file=sheet.csv block so it previews and exports directly into Excel.")
                 appendLine("Use a clear header row. Use real formulas like =SUM(B2:B10) or =AVERAGE(C2:C10) for totals when helpful.")
             }
             "Doc" -> {
@@ -43,8 +56,18 @@ data class AiPayload(
                 appendLine("Format as concise exam-ready study notes with # headings, ## subheadings, bullet points, definitions, and formulas.")
             }
             else -> {
-                appendLine("Target format: $outputMode.")
+                appendLine("Mode: $outputMode. Answer clearly and directly; include structured file blocks whenever the user asks to create files.")
             }
+        }
+        if (webSearch) {
+            appendLine("\nWEB SEARCH GROUNDING:")
+            appendLine("- Verify current facts carefully. Include a short '## Sources' section listing verified source titles/URLs if available.")
+            appendLine("- Never fabricate URLs or fake citations.")
+        }
+        if (deepResearch) {
+            appendLine("\nDEEP RESEARCH MODE:")
+            appendLine("- Structure the response with: # Summary, ## Key Findings, ## Detailed Breakdown, ## Comparison Table (if applicable), ## Actionable Recommendations, and ## Caveats & Verification.")
+            appendLine("- Be thorough, factual, balanced, and cite evidence or clearly mark assumptions.")
         }
         if (syllabus.isNotBlank()) {
             appendLine("\nSYLLABUS CONTEXT:\n${syllabus.trim()}")
@@ -53,6 +76,23 @@ data class AiPayload(
             appendLine("\nPREVIOUS YEAR QUESTIONS:\n${pyq.trim()}")
         }
         appendLine("\nUSER REQUEST:\n${prompt.trim()}")
+    }
+
+    companion object {
+        const val G1AXSCAN_APP_CONTEXT = """APP CONTEXT (G1axScan v1.1.0):
+- Name: G1axScan, a free, open-source, offline-first Android document scanner and workspace app by Anupam.
+- Links: GitHub https://github.com/tech-anupam/G1axScan | Portfolio https://anupambuilds.store
+- Privacy: No ads, no watermarks, no cloud lock-in, no account required. All scans, PDFs, notes, docs, sheets, and signatures stay locally on device.
+- Permissions: Camera, Internet, and Network State only (internet is only used for optional BYOK AI, Google Fonts browsing, and GitHub release update checks).
+- Home screen: Tools quick actions (Document, ID Card, QR Code, Photo, PDF Tools, From Gallery) plus More Tools, Signature, Reduce Size, and recent Scans.
+- Scan camera modes (swipe left/right on preview or mode bar): Single, Batch, ID Card, QR (animated result card for UPI, website URLs, Wi-Fi, email, phone, contact cards, text), and Book. Every mode also has a direct Gallery media picker button.
+- Scan filters (drawer stays hidden until user taps Filter): Original, Magic (balanced illumination and crisp text), Photo (white balance, glare control, local contrast for color photos/IDs/receipts), No Shadow, Book (gutter shadow and bleed-through cleanup), B&W (Wolf-Jolion adaptive threshold), Black Ink, Blue Ink, Red Ink, Lighten, Gray, Invert.
+- Inline OCR: On-device Google ML Kit English and Hindi text detection. Tapping OCR directly highlights words on the page (no popup modal) so users can tap words, Copy, Save, or send to Doc.
+- Signature Studio: Draw, type, or scan signatures, export transparent PNG, JPEG, PDF, or Word (.docx), and browse Google Fonts with lazy pagination and local caching.
+- PDF Tools menu: Reduce Size (strictly shrinks file size, never inflates), Compress PDF (never increases size), Photos to PDF, Merge PDF, Split PDF, and Reorder PDF pages with drag-to-reorder handles.
+- Scans and Files workspace: Folders, Notes, Docs (Word .docx and PDF export), Sheets (formulas like =SUM, =AVG, =MIN, =MAX, =COUNT, =IF, =ABS, Excel .xlsx export), search, pin, rename, move, tags, share, and delete confirmation.
+- AI Helper (optional BYOK): Uses the user's own OpenAI-compatible, Anthropic, or Gemini API key stored locally. Supports streaming chat, image analysis, prompt queueing, Search and Research toggles, rich Markdown, live sheet previews, and downloadable file cards.
+- Updates: Checks GitHub Releases (tech-anupam/G1axScan) inside Settings when online or when the user taps Check for updates."""
     }
 }
 
@@ -94,7 +134,7 @@ class AiClient {
             when (provider) {
                 AiProvider.OPENAI -> callOpenAiSync(baseUrl, model, apiKey, promptText, imagesBase64)
                 AiProvider.ANTHROPIC -> callAnthropicSync(baseUrl, model, apiKey, promptText, imagesBase64)
-                AiProvider.GEMINI -> callGeminiSync(baseUrl, model, apiKey, promptText, imagesBase64)
+                AiProvider.GEMINI -> callGeminiSync(baseUrl, model, apiKey, promptText, imagesBase64, payload.webSearch || payload.deepResearch)
             }
         }
     }
@@ -115,7 +155,7 @@ class AiClient {
             when (provider) {
                 AiProvider.OPENAI -> streamOpenAi(baseUrl, model, apiKey, promptText, imagesBase64, payload.history, onCallCreated, onDelta)
                 AiProvider.ANTHROPIC -> streamAnthropic(baseUrl, model, apiKey, promptText, imagesBase64, payload.history, onCallCreated, onDelta)
-                AiProvider.GEMINI -> streamGemini(baseUrl, model, apiKey, promptText, imagesBase64, payload.history, onCallCreated, onDelta)
+                AiProvider.GEMINI -> streamGemini(baseUrl, model, apiKey, promptText, imagesBase64, payload.history, payload.webSearch || payload.deepResearch, onCallCreated, onDelta)
             }
         }
     }
@@ -365,11 +405,12 @@ class AiClient {
         model: String,
         apiKey: String,
         prompt: String,
-        imagesBase64: List<String>
+        imagesBase64: List<String>,
+        enableGoogleSearch: Boolean
     ): String {
         val cleanModel = model.trim().removePrefix("models/")
         val url = "${baseUrl.trimEnd('/')}/models/$cleanModel:generateContent?key=${apiKey.trim()}"
-        val body = buildGeminiBody(prompt, imagesBase64, emptyList())
+        val body = buildGeminiBody(prompt, imagesBase64, emptyList(), enableGoogleSearch)
         val req = Request.Builder()
             .url(url)
             .post(body.toString().toRequestBody(jsonMedia))
@@ -388,12 +429,13 @@ class AiClient {
         prompt: String,
         imagesBase64: List<String>,
         history: List<AiChatTurn>,
+        enableGoogleSearch: Boolean,
         onCallCreated: (Call) -> Unit,
         onDelta: (String) -> Unit
     ): String {
         val cleanModel = model.trim().removePrefix("models/")
         val url = "${baseUrl.trimEnd('/')}/models/$cleanModel:streamGenerateContent?alt=sse&key=${apiKey.trim()}"
-        val body = buildGeminiBody(prompt, imagesBase64, history)
+        val body = buildGeminiBody(prompt, imagesBase64, history, enableGoogleSearch)
         val req = Request.Builder()
             .url(url)
             .addHeader("Accept", "text/event-stream")
@@ -413,26 +455,41 @@ class AiClient {
                 return text
             }
             val acc = StringBuilder()
+            val sources = linkedSetOf<String>()
             bodyObj.charStream().buffered().useLines { lines ->
                 lines.forEach { rawLine ->
                     if (!rawLine.startsWith("data:")) return@forEach
                     val data = rawLine.removePrefix("data:").trim()
                     if (data.isEmpty() || data == "[DONE]") return@forEach
-                    val chunk = runCatching { parseGeminiJson(data) }.getOrDefault("")
+                    val chunk = runCatching {
+                        extractGeminiSources(data, sources)
+                        parseGeminiJson(data)
+                    }.getOrDefault("")
                     if (chunk.isNotEmpty()) {
                         acc.append(chunk)
                         onDelta(acc.toString())
                     }
                 }
             }
-            return acc.toString().trim()
+            val finalText = acc.toString().trim()
+            if (sources.isNotEmpty() && !finalText.contains("http", ignoreCase = true)) {
+                val appended = buildString {
+                    append(finalText)
+                    append("\n\n## Sources\n")
+                    sources.take(8).forEach { appendLine("- $it") }
+                }.trim()
+                onDelta(appended)
+                return appended
+            }
+            return finalText
         }
     }
 
     private fun buildGeminiBody(
         prompt: String,
         imagesBase64: List<String>,
-        history: List<AiChatTurn>
+        history: List<AiChatTurn>,
+        enableGoogleSearch: Boolean
     ): JSONObject {
         val contents = JSONArray()
         history.takeLast(8).forEach { turn ->
@@ -457,7 +514,27 @@ class AiClient {
             }
         }
         contents.put(JSONObject().put("role", "user").put("parts", parts))
-        return JSONObject().put("contents", contents)
+        val obj = JSONObject().put("contents", contents)
+        if (enableGoogleSearch) {
+            obj.put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
+        }
+        return obj
+    }
+
+    private fun extractGeminiSources(raw: String, out: MutableSet<String>) {
+        val candidates = JSONObject(raw).optJSONArray("candidates") ?: return
+        if (candidates.length() == 0) return
+        val chunks = candidates.getJSONObject(0)
+            .optJSONObject("groundingMetadata")
+            ?.optJSONArray("groundingChunks") ?: return
+        for (i in 0 until chunks.length()) {
+            val web = chunks.optJSONObject(i)?.optJSONObject("web") ?: continue
+            val uri = web.optString("uri").trim()
+            val title = web.optString("title").trim()
+            if (uri.isNotEmpty()) {
+                out.add(if (title.isNotEmpty()) "$title: $uri" else uri)
+            }
+        }
     }
 
     private fun parseGeminiJson(raw: String): String {

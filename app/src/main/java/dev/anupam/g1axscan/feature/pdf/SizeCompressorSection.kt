@@ -118,10 +118,10 @@ fun TargetKbCompressorCard(
 
     Column(verticalArrangement = Arrangement.spacedBy(G1Spacing.gridGap)) {
         G1BentoCard(contentPadding = PaddingValues(G1Spacing.cardPaddingLarge)) {
-            Text("Target KB compressor", style = G1Type.displayCard, color = colors.onCardPrimary)
+            Text("Reduce file size", style = G1Type.displayCard, color = colors.onCardPrimary)
             Spacer(modifier = Modifier.height(G1Spacing.xs))
             Text(
-                "Quality-first compression for DL, Aadhaar, PAN, passport photos, signatures, and exam portals.",
+                "Shrink photos or PDFs under a chosen limit for Aadhaar, PAN, DL, passport photos, signatures, and forms. Size never increases.",
                 style = G1Type.caption,
                 color = colors.onCardPrimaryMuted
             )
@@ -142,7 +142,7 @@ fun TargetKbCompressorCard(
                 )
             }
             Spacer(modifier = Modifier.height(G1Spacing.md))
-            Text("Target limit: ${targetKb.toInt()} KB", style = G1Type.monoLabel, color = colors.onCardPrimary)
+            Text("Max file size: ${targetKb.toInt()} KB", style = G1Type.monoLabel, color = colors.onCardPrimary)
             Spacer(modifier = Modifier.height(6.dp))
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -167,26 +167,29 @@ fun TargetKbCompressorCard(
                     inactiveTrackColor = colors.barInactive
                 )
             )
+            val alreadyFits = sourceFile?.let { it.length() <= targetKb.toLong() * 1024L } == true
             val estRatio = sourceFile?.let { f ->
                 val curKb = (f.length() / 1024f).coerceAtLeast(1f)
                 (targetKb / curKb).coerceIn(0f, 1f)
             } ?: 0.8f
             val estColor = when {
+                alreadyFits -> Color(0xFF22C55E)
                 estRatio >= 0.45f -> Color(0xFF22C55E)
                 estRatio >= 0.18f -> Color(0xFFF59E0B)
                 else -> AccentRed
             }
             val estLabel = when {
+                alreadyFits -> "Already smaller than ${targetKb.toInt()} KB"
                 estRatio >= 0.45f -> "Estimated: Sharp quality"
                 estRatio >= 0.18f -> "Estimated: Balanced"
-                else -> "Estimated: High shrink (check zoom)"
+                else -> "Estimated: Strong shrink (check zoom)"
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(estLabel, style = G1Type.monoLabel, color = colors.onCardPrimaryMuted)
-                Text("${(estRatio * 100).toInt()}%", style = G1Type.monoLabel, color = estColor)
+                Text(if (alreadyFits) "OK" else "${(estRatio * 100).toInt()}%", style = G1Type.monoLabel, color = estColor)
             }
             Spacer(modifier = Modifier.height(4.dp))
             Box(
@@ -269,7 +272,11 @@ fun TargetKbCompressorCard(
                 }
                 Spacer(modifier = Modifier.height(G1Spacing.xs))
                 Text(
-                    text = "${res.width}x${res.height}  |  JPEG Q${res.jpegQuality}  |  ${if (res.hitTarget) "Within target" else "Smallest safe output"}",
+                    text = if (res.keptOriginal) {
+                        if (res.hitTarget) "Original already fits — kept unchanged" else "Already smallest — original kept unchanged"
+                    } else {
+                        "${res.width}x${res.height}  |  Quality ${res.jpegQuality}%  |  ${if (res.hitTarget) "Within limit" else "Smallest safe output"}"
+                    },
                     style = G1Type.monoLabel,
                     color = colors.onCardInvertedMuted
                 )

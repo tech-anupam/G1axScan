@@ -4,10 +4,10 @@
 
 **Free, offline, no watermarks, no ads, no login.**
 
-Scan documents, ID cards, books, QR codes, PDFs, signatures, notes, docs, and sheets.
+Scan documents, ID cards, photos, books, and QR codes. Built-in signatures, PDF tools, and inline text copy.
 
 <p>
-  <a href="https://github.com/tech-anupam/G1axScan/releases/latest"><img alt="Download APK" src="https://img.shields.io/badge/Download-v1.0.0%20APK-D71921?style=for-the-badge&logo=android&logoColor=white" /></a>
+  <a href="https://github.com/tech-anupam/G1axScan/releases/latest"><img alt="Download APK" src="https://img.shields.io/badge/Download-v1.1.0%20APK-D71921?style=for-the-badge&logo=android&logoColor=white" /></a>
   <a href="https://github.com/tech-anupam/G1axScan"><img alt="GitHub Repo" src="https://img.shields.io/badge/GitHub-tech--anupam%2FG1axScan-111112?style=for-the-badge&logo=github&logoColor=white" /></a>
   <a href="https://anupambuilds.store"><img alt="Portfolio" src="https://img.shields.io/badge/Portfolio-anupambuilds.store-ECECE8?style=for-the-badge&labelColor=111112" /></a>
 </p>
@@ -33,62 +33,56 @@ Scan documents, ID cards, books, QR codes, PDFs, signatures, notes, docs, and sh
     <td align="center"><img src="docs/screenshots/home_dark.png" width="210" alt="Home" /><br /><sub><b>Home</b></sub></td>
     <td align="center"><img src="docs/screenshots/scan_preview.png" width="210" alt="Scanner UI" /><br /><sub><b>Scanner UI</b></sub></td>
     <td align="center"><img src="docs/screenshots/smart_scan_enhance.png" width="210" alt="Smart Scan" /><br /><sub><b>Smart Scan</b></sub></td>
-    <td align="center"><img src="docs/screenshots/sign_studio.png" width="210" alt="Sign Studio" /><br /><sub><b>Sign Studio</b></sub></td>
+    <td align="center"><img src="docs/screenshots/sign_studio.png" width="210" alt="Signature" /><br /><sub><b>Signature</b></sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/target_kb.png" width="210" alt="Target KB" /><br /><sub><b>Target KB</b></sub></td>
+    <td align="center"><img src="docs/screenshots/target_kb.png" width="210" alt="Reduce Size" /><br /><sub><b>Reduce Size</b></sub></td>
     <td align="center"><img src="docs/screenshots/pdf_tools_dark.png" width="210" alt="PDF Tools" /><br /><sub><b>PDF Tools</b></sub></td>
-    <td align="center"><img src="docs/screenshots/notes_folders.png" width="210" alt="Folders" /><br /><sub><b>Folders</b></sub></td>
+    <td align="center"><img src="docs/screenshots/notes_folders.png" width="210" alt="Scans and Folders" /><br /><sub><b>Scans &amp; Folders</b></sub></td>
     <td align="center"><img src="docs/screenshots/info_sheet.png" width="210" alt="Links and UPI" /><br /><sub><b>Links &amp; UPI</b></sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/ai_studio_dark.png" width="210" alt="AI Studio" /><br /><sub><b>AI Studio</b></sub></td>
-    <td align="center"><img src="docs/screenshots/settings_ai_dark.png" width="210" alt="BYOK Settings" /><br /><sub><b>BYOK &amp; Key Link</b></sub></td>
+    <td align="center"><img src="docs/screenshots/ai_studio_dark.png" width="210" alt="AI Helper" /><br /><sub><b>AI Helper</b></sub></td>
+    <td align="center"><img src="docs/screenshots/settings_ai_dark.png" width="210" alt="AI Setup" /><br /><sub><b>Optional AI Setup</b></sub></td>
     <td align="center"><img src="docs/screenshots/settings_dark.png" width="210" alt="Settings" /><br /><sub><b>Settings</b></sub></td>
     <td align="center"><img src="docs/screenshots/scan_permission.png" width="210" alt="Camera Permission" /><br /><sub><b>Permissions</b></sub></td>
   </tr>
 </table>
 
----
-
-## Outputs
-
-<p align="center">
-  <img src="docs/screenshots/feature_filters.png" width="760" alt="Filter Pipeline" />
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/feature_watermark.png" width="760" alt="Watermark and Signature" />
-</p>
+<sub>Note: Screenshots show the base visual style from v1.0.0; v1.1.0 refreshes labels, modals, PDF tools menu, inline OCR, Google Fonts picker, and Settings updates card.</sub>
 
 ---
 
 ## Highlights
 
-- Scan docs, ID cards, books, and QR codes
-- Clean pages with Magic, B&W, Black, Blue, and Red ink filters
-- Zoom in and out with two fingers or double-tap
-- Copy text straight from photos (English and Hindi)
-- Save drafts automatically so you never lose a photo
+- Swipe left or right inside the camera to switch modes (`Single`, `Batch`, `ID Card`, `QR`, `Book`)
+- Pick photos directly from your gallery in every scan mode
+- Clean scans with upgraded **Magic**, **Photo** (ID cards & receipts), **Book** (spine & bleed-through), **No Shadow**, **Wolf-Jolion B&W**, and crisp ink filters
+- Filters stay tucked away after capture until you tap **Filter**
+- Tap **OCR** to highlight words directly on the page, then tap to copy English and Hindi text
+- Animated QR result popup with one-tap copy, open, share, save, and scan again
 
 ## Signatures
 
 - Draw or type with 7 offline handwritten fonts
+- Browse and search live **Google Fonts** with lazy loading and offline caching
 - Drag, resize, and rotate signatures on any page
 - Add custom text or logo watermarks
-- Export as PNG, JPG, PDF, or Word
+- Export as PNG (with true transparency), JPG, PDF, or Word
 
-## PDF
+## PDF Tools
 
-- View and edit PDFs inside the app (reorder, rotate, delete, add pages)
-- Shrink images or PDFs to exact KB sizes for DL, Aadhaar, PAN, and exam forms
-- Merge, split, and turn photos into PDFs
+- Dedicated **PDF Tools** menu and dropdown switcher (no cramped tabs)
+- **Reduce Size** shrinks photos or PDFs under a chosen limit for Aadhaar, PAN, DL, and exam forms
+- Compression strictly keeps the original if the file is already smallest (never increases size)
+- Merge, split, drag-to-reorder pages, and turn photos into PDFs
 
-## Extras
+## Updates & Extras
 
-- Share photos or PDFs straight into G1axScan from any app
-- Optional folders, notes, docs, and Excel sheets
-- Optional AI Studio with your own key (live preview, stop, queue, export)
+- Built-in **GitHub update checker** in Settings (shows update status only when online or when you tap Check for updates)
+- Simpler Home **Tools** grid with a **More** sheet, **From Gallery**, **Photo**, **Signature**, and **Reduce Size**
+- Upgraded Rename, Move to folder, Tags, Delete confirm, and three-dots menus
+- Upgraded **AI Helper** (optional BYOK): knows G1axScan features, supports Search & Deep Research, clean Markdown and live sheet previews, and separate downloadable file cards below chat bubbles
 - Built-in crash recovery
 
 ---
@@ -96,7 +90,7 @@ Scan documents, ID cards, books, QR codes, PDFs, signatures, notes, docs, and sh
 ## Permissions
 
 - **Camera:** only when scanning
-- **Internet:** only when you add your own AI API key and send prompts
+- **Internet & network state:** only for checking GitHub updates, loading optional Google Fonts, or using your own AI API key
 
 Never asks for Accessibility, Overlay, Notification Listener, or All Files access.
 
@@ -106,7 +100,7 @@ Never asks for Accessibility, Overlay, Notification Listener, or All Files acces
 
 ### Install
 
-1. Download the signed APK from <a href="https://github.com/tech-anupam/G1axScan/releases/latest"><img alt="Download" src="https://img.shields.io/badge/Releases-v1.0.0%20APK-D71921?style=flat&logo=android&logoColor=white" /></a>.
+1. Download `G1axScan-v1.1.0.apk` from <a href="https://github.com/tech-anupam/G1axScan/releases/latest"><img alt="Download" src="https://img.shields.io/badge/Releases-v1.1.0%20APK-D71921?style=flat&logo=android&logoColor=white" /></a>.
 2. Allow **Install unknown apps** if asked, then tap **Install**.
 3. Open **G1axScan**, tap **Scan**, and allow Camera.
 
@@ -140,7 +134,7 @@ Never asks for Accessibility, Overlay, Notification Listener, or All Files acces
 
 <p>
   <a href="https://github.com/tech-anupam/G1axScan"><img alt="GitHub" src="https://img.shields.io/badge/GitHub-tech--anupam%2FG1axScan-111112?style=for-the-badge&logo=github&logoColor=white" /></a>
-  <a href="https://github.com/tech-anupam/G1axScan/releases/latest"><img alt="Releases" src="https://img.shields.io/badge/Releases-v1.0.0-ECECE8?style=for-the-badge&labelColor=111112" /></a>
+  <a href="https://github.com/tech-anupam/G1axScan/releases/latest"><img alt="Releases" src="https://img.shields.io/badge/Releases-v1.1.0-ECECE8?style=for-the-badge&labelColor=111112" /></a>
   <a href="https://github.com/tech-anupam/G1axScan/issues"><img alt="Issues" src="https://img.shields.io/badge/Issues-Tracker-111112?style=for-the-badge&logo=github&logoColor=white" /></a>
 </p>
 

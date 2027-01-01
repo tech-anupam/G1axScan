@@ -4,6 +4,11 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,17 +22,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.PictureAsPdf
-import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -44,23 +44,28 @@ import dev.anupam.g1axscan.G1Container
 import dev.anupam.g1axscan.core.data.ItemType
 import dev.anupam.g1axscan.core.data.ScanPageEntity
 import dev.anupam.g1axscan.core.data.WorkspaceItemEntity
-import dev.anupam.g1axscan.core.designsystem.AccentRed
 import dev.anupam.g1axscan.core.designsystem.G1BentoCard
+import dev.anupam.g1axscan.core.designsystem.G1ConfirmDeleteDialog
 import dev.anupam.g1axscan.core.designsystem.G1DottedDivider
 import dev.anupam.g1axscan.core.designsystem.G1EmptyState
 import dev.anupam.g1axscan.core.designsystem.G1FilterChip
+import dev.anupam.g1axscan.core.designsystem.G1FolderPickerDialog
 import dev.anupam.g1axscan.core.designsystem.G1PillButton
+import dev.anupam.g1axscan.core.designsystem.G1RenameDialog
 import dev.anupam.g1axscan.core.designsystem.G1SearchBar
+import dev.anupam.g1axscan.core.designsystem.G1SelectionActionBar
 import dev.anupam.g1axscan.core.designsystem.G1Spacing
+import dev.anupam.g1axscan.core.designsystem.G1TagsDialog
 import dev.anupam.g1axscan.core.designsystem.G1Theme
 import dev.anupam.g1axscan.core.designsystem.G1Type
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableStateListOf
 import dev.anupam.g1axscan.core.engine.ImageEnhancer
 import dev.anupam.g1axscan.core.engine.ScanFilter
 import dev.anupam.g1axscan.feature.notes.WorkspaceItemRow
+import dev.anupam.g1axscan.feature.pdf.PdfToolMode
+import dev.anupam.g1axscan.feature.pdf.PdfToolsMenuSheet
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.UUID
 
 @Composable
@@ -68,7 +73,7 @@ fun FilesScreen(
     container: G1Container,
     onOpenScan: () -> Unit,
     onAddFromCamera: (String) -> Unit,
-    onOpenPdfTools: () -> Unit,
+    onOpenPdfTool: (PdfToolMode) -> Unit,
     onOpenItem: (WorkspaceItemEntity) -> Unit,
     onCreateDoc: () -> Unit,
     onCreateSheet: () -> Unit,
@@ -84,8 +89,13 @@ fun FilesScreen(
     var selectedType by remember { mutableStateOf("All") }
     var visibleLimit by remember { mutableStateOf(12) }
     var menuTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
+    var renameTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
     var moveTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
     var tagTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
+    var deleteTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
+    var showBulkMoveDialog by remember { mutableStateOf(false) }
+    var showPdfMenu by remember { mutableStateOf(false) }
     var addPageTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
     var showAddChoiceFor by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
     val selectedIds = remember { mutableStateListOf<String>() }
@@ -202,44 +212,100 @@ fun FilesScreen(
         }
     }
 
-    moveTarget?.let { target ->
-        Dialog(onDismissRequest = { moveTarget = null }) {
-            G1BentoCard(contentPadding = PaddingValues(G1Spacing.cardPaddingLarge)) {
-                Text("Move to folder", style = G1Type.displayCard, color = colors.onCardPrimary)
-                Spacer(modifier = Modifier.height(G1Spacing.sm))
-                G1PillButton("Root", inverted = target.folderId == null, onClick = {
-                    scope.launch { container.repository.saveItem(target.copy(folderId = null)) }
-                    moveTarget = null
-                }, modifier = Modifier.fillMaxWidth())
-                Spacer(modifier = Modifier.height(G1Spacing.xs))
-                allFolders.take(6).forEach { f ->
-                    G1PillButton(f.name, inverted = target.folderId == f.id, onClick = {
-                        scope.launch { container.repository.saveItem(target.copy(folderId = f.id)) }
-                        moveTarget = null
-                    }, modifier = Modifier.fillMaxWidth())
-                    Spacer(modifier = Modifier.height(G1Spacing.xs))
-                }
+    if (showPdfMenu) {
+        PdfToolsMenuSheet(
+            onDismiss = { showPdfMenu = false },
+            onSelectTool = onOpenPdfTool
+        )
+    }
+
+    renameTarget?.let { target ->
+        G1RenameDialog(
+            title = "Rename ${target.itemType.label.lowercase()}",
+            initialValue = target.title,
+            placeholder = "Enter title",
+            onDismiss = { renameTarget = null },
+            onSave = { name ->
+                scope.launch { container.repository.saveItem(target.copy(title = name)) }
+                renameTarget = null
             }
-        }
+        )
+    }
+
+    moveTarget?.let { target ->
+        G1FolderPickerDialog(
+            title = "Move to folder",
+            folders = allFolders,
+            currentFolderId = target.folderId,
+            onDismiss = { moveTarget = null },
+            onSelect = { destId ->
+                scope.launch { container.repository.saveItem(target.copy(folderId = destId)) }
+                moveTarget = null
+            },
+            onCreateFolder = { name ->
+                scope.launch { container.repository.createFolder(name, null) }
+            }
+        )
+    }
+
+    if (showBulkMoveDialog) {
+        G1FolderPickerDialog(
+            title = "Move ${selectedIds.size} item(s)",
+            folders = allFolders,
+            currentFolderId = null,
+            onDismiss = { showBulkMoveDialog = false },
+            onSelect = { destId ->
+                val targets = allItems.filter { it.id in selectedIds }
+                selectedIds.clear()
+                showBulkMoveDialog = false
+                scope.launch {
+                    targets.forEach { container.repository.saveItem(it.copy(folderId = destId)) }
+                }
+            },
+            onCreateFolder = { name ->
+                scope.launch { container.repository.createFolder(name, null) }
+            }
+        )
     }
 
     tagTarget?.let { target ->
-        var csv by remember(target) { mutableStateOf(target.tagsCsv) }
-        Dialog(onDismissRequest = { tagTarget = null }) {
-            G1BentoCard(contentPadding = PaddingValues(G1Spacing.cardPaddingLarge)) {
-                Text("Tags", style = G1Type.displayCard, color = colors.onCardPrimary)
-                Spacer(modifier = Modifier.height(G1Spacing.sm))
-                OutlinedTextField(value = csv, onValueChange = { csv = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Spacer(modifier = Modifier.height(G1Spacing.md))
-                Row(horizontalArrangement = Arrangement.spacedBy(G1Spacing.sm)) {
-                    G1PillButton("Cancel", onClick = { tagTarget = null }, inverted = false, modifier = Modifier.weight(1f))
-                    G1PillButton("Save", onClick = {
-                        scope.launch { container.repository.saveItem(target.copy(tagsCsv = csv)) }
-                        tagTarget = null
-                    }, modifier = Modifier.weight(1f))
+        G1TagsDialog(
+            initialCsv = target.tagsCsv,
+            onDismiss = { tagTarget = null },
+            onSave = { csv ->
+                scope.launch { container.repository.saveItem(target.copy(tagsCsv = csv)) }
+                tagTarget = null
+            }
+        )
+    }
+
+    deleteTarget?.let { target ->
+        G1ConfirmDeleteDialog(
+            title = "Delete item?",
+            message = "Delete \"${target.title}\" permanently from this device?",
+            onDismiss = { deleteTarget = null },
+            onConfirm = {
+                scope.launch { container.repository.deleteItem(target) }
+                deleteTarget = null
+            }
+        )
+    }
+
+    if (showBulkDeleteConfirm) {
+        G1ConfirmDeleteDialog(
+            title = "Delete ${selectedIds.size} item(s)?",
+            message = "Selected files will be removed permanently from this device.",
+            confirmLabel = "Delete (${selectedIds.size})",
+            onDismiss = { showBulkDeleteConfirm = false },
+            onConfirm = {
+                val targets = allItems.filter { it.id in selectedIds }
+                selectedIds.clear()
+                showBulkDeleteConfirm = false
+                scope.launch {
+                    targets.forEach { container.repository.deleteItem(it) }
                 }
             }
-        }
+        )
     }
 
     LazyColumn(
@@ -271,8 +337,8 @@ fun FilesScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(G1Spacing.sm)
                 ) {
-                    G1PillButton("PDF tools", icon = Icons.Rounded.PictureAsPdf, onClick = onOpenPdfTools, modifier = Modifier.weight(1f))
-                    G1PillButton("Import PDF", icon = Icons.Rounded.FileUpload, inverted = false, onClick = {
+                    G1PillButton("PDF tools", icon = Icons.Rounded.PictureAsPdf, onClick = { showPdfMenu = true }, modifier = Modifier.weight(1f))
+                    G1PillButton("Import file", icon = Icons.Rounded.FileUpload, inverted = false, onClick = {
                         importLauncher.launch(arrayOf("application/pdf", "image/*"))
                     }, modifier = Modifier.weight(1f))
                 }
@@ -283,7 +349,7 @@ fun FilesScreen(
                 ) {
                     G1PillButton("Doc", icon = Icons.Rounded.Description, inverted = false, onClick = onCreateDoc, modifier = Modifier.weight(1f))
                     G1PillButton("Sheet", icon = Icons.Rounded.GridOn, inverted = false, onClick = onCreateSheet, modifier = Modifier.weight(1f))
-                    G1PillButton("AI", icon = Icons.Rounded.AutoAwesome, inverted = false, onClick = onOpenAi, modifier = Modifier.weight(1f))
+                    G1PillButton("Size", icon = Icons.Rounded.Apps, inverted = false, onClick = { onOpenPdfTool(PdfToolMode.TARGET_KB) }, modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -319,34 +385,32 @@ fun FilesScreen(
                 )
             }
         } else {
-            if (selectedIds.isNotEmpty()) {
-                item {
-                    G1BentoCard(
-                        inverted = true,
-                        contentPadding = PaddingValues(horizontal = G1Spacing.md, vertical = 10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(G1Spacing.sm)) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = colors.onCardInverted, modifier = Modifier.size(22.dp).clickable { selectedIds.clear() })
-                                Text("${selectedIds.size} selected", style = G1Type.title, color = colors.onCardInverted)
+            item {
+                AnimatedVisibility(
+                    visible = selectedIds.isNotEmpty(),
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    G1SelectionActionBar(
+                        selectedCount = selectedIds.size,
+                        allSelected = selectedIds.size == filtered.size && filtered.isNotEmpty(),
+                        onClear = { selectedIds.clear() },
+                        onToggleSelectAll = {
+                            if (selectedIds.size == filtered.size) {
+                                selectedIds.clear()
+                            } else {
+                                selectedIds.clear()
+                                selectedIds.addAll(filtered.map { it.id })
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(G1Spacing.md)) {
-                                Icon(Icons.Rounded.PushPin, contentDescription = "Pin", tint = colors.onCardInverted, modifier = Modifier.size(22.dp).clickable {
-                                    val targets = allItems.filter { it.id in selectedIds }
-                                    selectedIds.clear()
-                                    scope.launch { targets.forEach { container.repository.saveItem(it.copy(pinned = !it.pinned)) } }
-                                })
-                                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = AccentRed, modifier = Modifier.size(22.dp).clickable {
-                                    val targets = allItems.filter { it.id in selectedIds }
-                                    selectedIds.clear()
-                                    scope.launch { targets.forEach { container.repository.deleteItem(it) } }
-                                })
-                            }
-                        }
-                    }
+                        },
+                        onPin = {
+                            val targets = allItems.filter { it.id in selectedIds }
+                            selectedIds.clear()
+                            scope.launch { targets.forEach { container.repository.saveItem(it.copy(pinned = !it.pinned)) } }
+                        },
+                        onMove = { showBulkMoveDialog = true },
+                        onDelete = { showBulkDeleteConfirm = true }
+                    )
                 }
             }
             items(filtered.take(visibleLimit), key = { it.id }) { item ->
@@ -362,9 +426,7 @@ fun FilesScreen(
                     },
                     onLongClick = { if (isSel) selectedIds.remove(item.id) else selectedIds.add(item.id) },
                     selected = isSel,
-                    onQuickAddPages = {
-                        showAddChoiceFor = item
-                    },
+                    onQuickAddPages = { showAddChoiceFor = item },
                     expanded = menuTarget?.id == item.id,
                     onOpenMenu = { menuTarget = item },
                     onDismissMenu = { menuTarget = null },
@@ -372,6 +434,17 @@ fun FilesScreen(
                         menuTarget = null
                         scope.launch { container.repository.saveItem(item.copy(pinned = !item.pinned)) }
                     },
+                    onRename = {
+                        menuTarget = null
+                        renameTarget = item
+                    },
+                    onShare = if (item.filePath.isNotBlank() && File(item.filePath).exists()) {
+                        {
+                            menuTarget = null
+                            val mime = if (item.itemType == ItemType.PDF) "application/pdf" else "image/jpeg"
+                            container.fileStore.shareFile(File(item.filePath), mime)
+                        }
+                    } else null,
                     onMove = {
                         menuTarget = null
                         moveTarget = item
@@ -382,7 +455,7 @@ fun FilesScreen(
                     },
                     onDelete = {
                         menuTarget = null
-                        scope.launch { container.repository.deleteItem(item) }
+                        deleteTarget = item
                     }
                 )
             }

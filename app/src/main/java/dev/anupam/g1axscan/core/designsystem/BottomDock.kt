@@ -41,7 +41,7 @@ enum class G1Destination(
     val isCenterScan: Boolean = false
 ) {
     HOME("home", "Home", Icons.Rounded.Home),
-    NOTES("notes", "Notes", Icons.AutoMirrored.Rounded.MenuBook),
+    NOTES("scans", "Scans", Icons.AutoMirrored.Rounded.MenuBook),
     SCAN("scan", "Scan", Icons.Rounded.CenterFocusStrong, isCenterScan = true),
     FILES("files", "Files", Icons.Rounded.Folder),
     SETTINGS("settings", "Settings", Icons.Rounded.Settings)

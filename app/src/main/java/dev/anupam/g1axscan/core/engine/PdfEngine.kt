@@ -34,7 +34,8 @@ data class PdfCompressionResult(
     val beforeBytes: Long,
     val afterBytes: Long,
     val pageCount: Int,
-    val imagesReencoded: Int
+    val imagesReencoded: Int,
+    val keptOriginal: Boolean = false
 )
 
 class PdfEngine(context: Context) {
@@ -188,20 +189,24 @@ class PdfEngine(context: Context) {
                     for (name in names) {
                         val xObj = runCatching { resources.getXObject(name) }.getOrNull()
                         if (xObj is PDImageXObject) {
+                            val existingBytes = xObj.cosObject.length
                             val bmp = runCatching { xObj.image }.getOrNull() ?: continue
                             val scaled = downscaleIfNeeded(bmp, mode.maxImageDim)
                             val baos = ByteArrayOutputStream()
                             scaled.compress(Bitmap.CompressFormat.JPEG, mode.jpegQuality, baos)
                             val bytes = baos.toByteArray()
-                            val replacement = runCatching {
-                                JPEGFactory.createFromByteArray(doc, bytes)
-                            }.getOrNull()
+                            val shouldReplace = existingBytes <= 0L || bytes.size.toLong() < existingBytes
+                            if (shouldReplace) {
+                                val replacement = runCatching {
+                                    JPEGFactory.createFromByteArray(doc, bytes)
+                                }.getOrNull()
+                                if (replacement != null) {
+                                    resources.put(name, replacement)
+                                    reencoded++
+                                }
+                            }
                             if (scaled != bmp) scaled.recycle()
                             bmp.recycle()
-                            if (replacement != null) {
-                                resources.put(name, replacement)
-                                reencoded++
-                            }
                         }
                     }
                 }
@@ -224,24 +229,48 @@ class PdfEngine(context: Context) {
                 }
                 PDDocument().use { rebuilt ->
                     rendered.forEach { bmp ->
-                        val page = PDPage(PDRectangle.A4)
+                        val isLandscape = bmp.width > bmp.height
+                        val pageRect = if (isLandscape) {
+                            PDRectangle(PDRectangle.A4.height, PDRectangle.A4.width)
+                        } else {
+                            PDRectangle.A4
+                        }
+                        val page = PDPage(pageRect)
                         rebuilt.addPage(page)
                         val xObj = JPEGFactory.createFromImage(rebuilt, bmp, mode.jpegQuality / 100f)
+                        val scale = min(pageRect.width / bmp.width, pageRect.height / bmp.height)
+                        val drawW = bmp.width * scale
+                        val drawH = bmp.height * scale
+                        val dx = (pageRect.width - drawW) / 2f
+                        val dy = (pageRect.height - drawH) / 2f
                         bmp.recycle()
                         PDPageContentStream(rebuilt, page).use { cs ->
-                            cs.drawImage(xObj, 0f, 0f, PDRectangle.A4.width, PDRectangle.A4.height)
+                            cs.drawImage(xObj, dx, dy, drawW, drawH)
                         }
                         reencoded++
                     }
                     outFile.parentFile?.mkdirs()
                     rebuilt.save(outFile)
                 }
+                // Guarantee output never grows larger than input.
+                if (outFile.length() >= beforeBytes) {
+                    inputFile.copyTo(outFile, overwrite = true)
+                    return@withContext PdfCompressionResult(
+                        outputFile = outFile,
+                        beforeBytes = beforeBytes,
+                        afterBytes = outFile.length(),
+                        pageCount = pageCount,
+                        imagesReencoded = 0,
+                        keptOriginal = true
+                    )
+                }
                 return@withContext PdfCompressionResult(
                     outputFile = outFile,
                     beforeBytes = beforeBytes,
                     afterBytes = outFile.length(),
                     pageCount = pageCount,
-                    imagesReencoded = reencoded
+                    imagesReencoded = reencoded,
+                    keptOriginal = false
                 )
             }
             doc.documentInformation.metadataKeys.toList().forEach { k ->
@@ -251,13 +280,26 @@ class PdfEngine(context: Context) {
             outFile.parentFile?.mkdirs()
             doc.save(outFile)
         }
+        // Never return a "compressed" PDF that is larger than the original.
+        if (outFile.length() >= beforeBytes) {
+            inputFile.copyTo(outFile, overwrite = true)
+            return@withContext PdfCompressionResult(
+                outputFile = outFile,
+                beforeBytes = beforeBytes,
+                afterBytes = outFile.length(),
+                pageCount = pageCount,
+                imagesReencoded = 0,
+                keptOriginal = true
+            )
+        }
         val finalSize = outFile.length()
         PdfCompressionResult(
             outputFile = outFile,
             beforeBytes = beforeBytes,
             afterBytes = finalSize,
             pageCount = pageCount,
-            imagesReencoded = reencoded
+            imagesReencoded = reencoded,
+            keptOriginal = false
         )
     }
 

@@ -26,7 +26,8 @@ data class TargetCompressResult(
     val jpegQuality: Int,
     val qualityScore: Int,
     val qualityLabel: String,
-    val hitTarget: Boolean
+    val hitTarget: Boolean,
+    val keptOriginal: Boolean = false
 )
 
 object TargetSizeCompressor {
@@ -42,8 +43,31 @@ object TargetSizeCompressor {
         val original = ImageEnhancer.decodeNormalized(sourceFile.absolutePath, 2600)
             ?: throw IllegalStateException("Cannot decode image")
 
+        // Never inflate or needlessly re-encode an image that is already within the max size limit.
+        if (beforeBytes in 1..targetBytes) {
+            val origW = original.width
+            val origH = original.height
+            original.recycle()
+            outFile.parentFile?.mkdirs()
+            sourceFile.copyTo(outFile, overwrite = true)
+            return@withContext TargetCompressResult(
+                outputFile = outFile,
+                beforeBytes = beforeBytes,
+                afterBytes = outFile.length(),
+                width = origW,
+                height = origH,
+                jpegQuality = 100,
+                qualityScore = 100,
+                qualityLabel = "Already fits",
+                hitTarget = true,
+                keptOriginal = true
+            )
+        }
+
         val base = if (keepWhiteBg) flattenToWhite(original) else original.copy(Bitmap.Config.ARGB_8888, false)
         if (base != original) original.recycle()
+        val origW = base.width
+        val origH = base.height
 
         val dimTiers = listOf(2400, 1920, 1600, 1280, 1080, 880, 720, 580, 440)
             .filter { it <= max(base.width, base.height) }
@@ -56,25 +80,29 @@ object TargetSizeCompressor {
         var hitTarget = false
 
         try {
+            val effectiveTarget = min(targetBytes, (beforeBytes - 1L).coerceAtLeast(1L))
             for (maxDim in dimTiers) {
                 val scaled = scaleMax(base, maxDim)
-                val qRes = binarySearchQuality(scaled, targetBytes, minQ = 46, maxQ = 96)
+                val qRes = binarySearchQuality(scaled, effectiveTarget, minQ = 44, maxQ = 94)
                 if (qRes != null) {
                     chosenBytes = qRes.first
                     chosenQ = qRes.second
                     chosenW = scaled.width
                     chosenH = scaled.height
-                    hitTarget = true
+                    hitTarget = qRes.first.size <= targetBytes
                     if (scaled != base) scaled.recycle()
                     break
                 }
                 if (maxDim == dimTiers.last()) {
                     val baos = ByteArrayOutputStream()
-                    scaled.compress(Bitmap.CompressFormat.JPEG, 38, baos)
-                    chosenBytes = baos.toByteArray()
-                    chosenQ = 38
-                    chosenW = scaled.width
-                    chosenH = scaled.height
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 36, baos)
+                    val candidate = baos.toByteArray()
+                    if (candidate.size < beforeBytes) {
+                        chosenBytes = candidate
+                        chosenQ = 36
+                        chosenW = scaled.width
+                        chosenH = scaled.height
+                    }
                 }
                 if (scaled != base) scaled.recycle()
             }
@@ -82,8 +110,24 @@ object TargetSizeCompressor {
             base.recycle()
         }
 
-        val finalBytes = chosenBytes ?: throw IllegalStateException("Compression failed")
+        val finalBytes = chosenBytes
         outFile.parentFile?.mkdirs()
+        if (finalBytes == null || finalBytes.size.toLong() >= beforeBytes) {
+            sourceFile.copyTo(outFile, overwrite = true)
+            return@withContext TargetCompressResult(
+                outputFile = outFile,
+                beforeBytes = beforeBytes,
+                afterBytes = outFile.length(),
+                width = origW,
+                height = origH,
+                jpegQuality = 100,
+                qualityScore = 95,
+                qualityLabel = "Already smallest",
+                hitTarget = outFile.length() <= targetBytes,
+                keptOriginal = true
+            )
+        }
+
         outFile.writeBytes(finalBytes)
         val afterBytes = outFile.length()
         val resScale = (max(chosenW, chosenH).toFloat() / 1600f).coerceIn(0.3f, 1f)
@@ -103,7 +147,8 @@ object TargetSizeCompressor {
             jpegQuality = chosenQ,
             qualityScore = score,
             qualityLabel = label,
-            hitTarget = hitTarget || afterBytes <= targetBytes
+            hitTarget = hitTarget || afterBytes <= targetBytes,
+            keptOriginal = false
         )
     }
 
@@ -116,18 +161,37 @@ object TargetSizeCompressor {
     ): TargetCompressResult = withContext(Dispatchers.IO) {
         val beforeBytes = sourceFile.length()
         val targetBytes = targetKb.coerceIn(20, 10240) * 1024L
+
+        // Never inflate or re-encode a PDF that already fits within the requested size.
+        if (beforeBytes in 1..targetBytes) {
+            outFile.parentFile?.mkdirs()
+            sourceFile.copyTo(outFile, overwrite = true)
+            return@withContext TargetCompressResult(
+                outputFile = outFile,
+                beforeBytes = beforeBytes,
+                afterBytes = outFile.length(),
+                width = 0,
+                height = 0,
+                jpegQuality = 100,
+                qualityScore = 100,
+                qualityLabel = "Already fits",
+                hitTarget = true,
+                keptOriginal = true
+            )
+        }
+
         val attempts = listOf(
-            2000 to 84,
-            1650 to 72,
-            1400 to 62,
-            1180 to 52,
-            960 to 44,
-            780 to 36
+            2000 to 82,
+            1650 to 70,
+            1400 to 60,
+            1180 to 50,
+            960 to 42,
+            780 to 34
         )
         var bestFile: File? = null
-        var bestSize = Long.MAX_VALUE
+        var bestSize = beforeBytes
         var bestDim = 1650
-        var bestQ = 72
+        var bestQ = 70
         var hit = false
 
         val tmpDir = outFile.parentFile?.apply { mkdirs() }
@@ -138,7 +202,7 @@ object TargetSizeCompressor {
             }.isSuccess
             if (ok && trial.exists()) {
                 val sz = trial.length()
-                if (sz < bestSize) {
+                if (sz in 1 until bestSize) {
                     bestFile?.delete()
                     bestFile = trial
                     bestSize = sz
@@ -147,7 +211,7 @@ object TargetSizeCompressor {
                 } else {
                     trial.delete()
                 }
-                if (sz <= targetBytes) {
+                if (sz <= targetBytes && sz < beforeBytes) {
                     hit = true
                     break
                 }
@@ -155,9 +219,31 @@ object TargetSizeCompressor {
                 trial.delete()
             }
         }
-        val winner = bestFile ?: throw IllegalStateException("PDF compression failed")
+
         if (outFile.exists()) outFile.delete()
-        winner.renameTo(outFile)
+        val winner = bestFile
+        if (winner == null || bestSize >= beforeBytes) {
+            winner?.delete()
+            outFile.parentFile?.mkdirs()
+            sourceFile.copyTo(outFile, overwrite = true)
+            return@withContext TargetCompressResult(
+                outputFile = outFile,
+                beforeBytes = beforeBytes,
+                afterBytes = outFile.length(),
+                width = 0,
+                height = 0,
+                jpegQuality = 100,
+                qualityScore = 95,
+                qualityLabel = "Already smallest",
+                hitTarget = outFile.length() <= targetBytes,
+                keptOriginal = true
+            )
+        }
+
+        if (!winner.renameTo(outFile)) {
+            winner.copyTo(outFile, overwrite = true)
+            winner.delete()
+        }
         val after = outFile.length()
         val resScale = (bestDim.toFloat() / 1800f).coerceIn(0.3f, 1f)
         val score = ((bestQ * 0.72f) + (resScale * 28f)).toInt().coerceIn(10, 100)
@@ -176,7 +262,8 @@ object TargetSizeCompressor {
             jpegQuality = bestQ,
             qualityScore = score,
             qualityLabel = label,
-            hitTarget = hit || after <= targetBytes
+            hitTarget = hit || after <= targetBytes,
+            keptOriginal = false
         )
     }
 
@@ -197,16 +284,21 @@ object TargetSizeCompressor {
                     for (name in names) {
                         val xObj = runCatching { resources.getXObject(name) }.getOrNull()
                         if (xObj is PDImageXObject) {
+                            val existingBytes = xObj.cosObject.length
                             val bmp = runCatching { xObj.image }.getOrNull() ?: continue
                             val scaled = scaleMax(bmp, maxDim)
                             val baos = ByteArrayOutputStream()
                             scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
-                            val replacement = runCatching {
-                                JPEGFactory.createFromByteArray(doc, baos.toByteArray())
-                            }.getOrNull()
+                            val newBytes = baos.toByteArray()
+                            val shouldReplace = existingBytes <= 0L || newBytes.size.toLong() < existingBytes
+                            if (shouldReplace) {
+                                val replacement = runCatching {
+                                    JPEGFactory.createFromByteArray(doc, newBytes)
+                                }.getOrNull()
+                                if (replacement != null) resources.put(name, replacement)
+                            }
                             if (scaled != bmp) scaled.recycle()
                             bmp.recycle()
-                            if (replacement != null) resources.put(name, replacement)
                         }
                     }
                 }
@@ -221,12 +313,23 @@ object TargetSizeCompressor {
             PDDocument().use { rebuilt ->
                 for (i in 0 until count) {
                     val bmp = pdfEngine.renderPage(inputFile, i, maxDim) ?: continue
-                    val page = PDPage(PDRectangle.A4)
+                    val isLandscape = bmp.width > bmp.height
+                    val pageRect = if (isLandscape) {
+                        PDRectangle(PDRectangle.A4.height, PDRectangle.A4.width)
+                    } else {
+                        PDRectangle.A4
+                    }
+                    val page = PDPage(pageRect)
                     rebuilt.addPage(page)
                     val xObj = JPEGFactory.createFromImage(rebuilt, bmp, quality / 100f)
+                    val scale = min(pageRect.width / bmp.width, pageRect.height / bmp.height)
+                    val drawW = bmp.width * scale
+                    val drawH = bmp.height * scale
+                    val dx = (pageRect.width - drawW) / 2f
+                    val dy = (pageRect.height - drawH) / 2f
                     bmp.recycle()
                     PDPageContentStream(rebuilt, page).use { cs ->
-                        cs.drawImage(xObj, 0f, 0f, PDRectangle.A4.width, PDRectangle.A4.height)
+                        cs.drawImage(xObj, dx, dy, drawW, drawH)
                     }
                 }
                 rebuilt.save(outFile)

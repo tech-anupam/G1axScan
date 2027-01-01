@@ -30,18 +30,27 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,15 +75,23 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContactPhone
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.GridOff
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -148,12 +165,14 @@ fun ScanScreen(
     onClose: () -> Unit,
     onScanCreated: (String, Boolean) -> Unit,
     onCreateNoteFromText: (String, String) -> Unit,
-    appendToItemId: String? = null
+    appendToItemId: String? = null,
+    initialFilterOverride: ScanFilter? = null
 ) {
     val context = LocalContext.current
     val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
 
     var mode by remember(initialMode) { mutableStateOf(initialMode) }
     var hasCameraPerm by remember {
@@ -164,13 +183,12 @@ fun ScanScreen(
     var permRequestedOnce by remember { mutableStateOf(false) }
     var flashOn by remember { mutableStateOf(false) }
     var gridOn by remember { mutableStateOf(container.prefsStore.load().gridOverlay) }
-    var docFilter by remember {
+    val docFilter by remember(initialFilterOverride) {
         mutableStateOf(
-            runCatching { ScanFilter.valueOf(container.prefsStore.load().defaultFilter) }
+            initialFilterOverride ?: runCatching { ScanFilter.valueOf(container.prefsStore.load().defaultFilter) }
                 .getOrDefault(ScanFilter.ENHANCE)
         )
     }
-    var showFilterStrip by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
     var savedDraft by remember { mutableStateOf(container.scanDraftStore.load()) }
     var idSideBySide by remember { mutableStateOf(false) }
@@ -205,7 +223,7 @@ fun ScanScreen(
 
     BackHandler {
         when {
-            showFilterStrip -> showFilterStrip = false
+            qrResult != null -> qrResult = null
             pendingCropRaw != null -> {
                 saveCurrentDraft()
                 pendingCropRaw = null
@@ -213,6 +231,14 @@ fun ScanScreen(
             }
             else -> requestClose()
         }
+    }
+
+    fun switchMode(next: ScanCaptureMode) {
+        if (next == mode) return
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        mode = next
+        qrResult = null
+        if (next != ScanCaptureMode.ID_CARD) idFrontPath = null
     }
 
     var cameraRef by remember { mutableStateOf<Camera?>(null) }
@@ -293,7 +319,7 @@ fun ScanScreen(
                     capturing = false
                     if (created.isNotEmpty()) {
                         val item = container.repository.createScanItem("Document scan", targetFolderId, created)
-                        onScanCreated(item.id, true)
+                        onScanCreated(item.id, false)
                     }
                 }
             }
@@ -303,33 +329,195 @@ fun ScanScreen(
     val galleryLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(20)
     ) { uris ->
-        if (uris.isNotEmpty()) {
-            capturing = true
-            scope.launch {
-                val created = mutableListOf<ScanPageEntity>()
-                uris.forEachIndexed { idx, uri ->
-                    val imported = container.fileStore.copyUriToImport(uri, "jpg") ?: return@forEachIndexed
-                    val processed = container.fileStore.newScanFile("enh", "jpg")
-                    runCatching {
-                        ImageEnhancer.applyFilterToFile(imported.absolutePath, processed, docFilter, 76, 0)
-                    }.onSuccess { out ->
-                        created.add(
-                            ScanPageEntity(
-                                id = UUID.randomUUID().toString(),
-                                itemId = "",
-                                orderIndex = batchDraft.size + idx,
-                                originalPath = imported.absolutePath,
-                                processedPath = out.absolutePath,
-                                filterName = docFilter.name,
-                                filterStrength = 76
-                            )
-                        )
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        capturing = true
+        container.appScope.launch {
+            try {
+                when (mode) {
+                    ScanCaptureMode.BATCH -> {
+                        val added = mutableListOf<ScanPageEntity>()
+                        uris.forEachIndexed { idx, uri ->
+                            val imported = container.fileStore.copyUriToImport(uri, "jpg") ?: return@forEachIndexed
+                            val processed = container.fileStore.newScanFile("enh", "jpg")
+                            runCatching {
+                                ImageEnhancer.applyFilterToFile(
+                                    imported.absolutePath,
+                                    processed,
+                                    docFilter,
+                                    ImageEnhancer.DEFAULT_STRENGTH,
+                                    0
+                                )
+                            }.onSuccess { out ->
+                                added.add(
+                                    ScanPageEntity(
+                                        id = UUID.randomUUID().toString(),
+                                        itemId = "",
+                                        orderIndex = batchDraft.size + idx,
+                                        originalPath = imported.absolutePath,
+                                        processedPath = out.absolutePath,
+                                        filterName = docFilter.name,
+                                        filterStrength = ImageEnhancer.DEFAULT_STRENGTH
+                                    )
+                                )
+                            }
+                        }
+                        withContext(Dispatchers.Main) {
+                            batchDraft.addAll(added)
+                            saveCurrentDraft()
+                            if (added.isNotEmpty()) {
+                                Toast.makeText(context, "Added ${added.size} photo(s) to batch", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    ScanCaptureMode.BOOK -> {
+                        val added = mutableListOf<ScanPageEntity>()
+                        uris.forEach { uri ->
+                            val imported = container.fileStore.copyUriToImport(uri, "jpg") ?: return@forEach
+                            val left = container.fileStore.newScanFile("book_a", "jpg")
+                            val right = container.fileStore.newScanFile("book_b", "jpg")
+                            runCatching {
+                                ImageEnhancer.splitBookSpread(imported.absolutePath, left, right)
+                                listOf(left, right).forEach { f ->
+                                    val enh = container.fileStore.newScanFile("book_enh", "jpg")
+                                    ImageEnhancer.applyFilterToFile(
+                                        f.absolutePath,
+                                        enh,
+                                        ScanFilter.BOOK,
+                                        ImageEnhancer.DEFAULT_STRENGTH,
+                                        0
+                                    )
+                                    added.add(
+                                        ScanPageEntity(
+                                            id = UUID.randomUUID().toString(),
+                                            itemId = "",
+                                            orderIndex = batchDraft.size + added.size,
+                                            originalPath = f.absolutePath,
+                                            processedPath = enh.absolutePath,
+                                            filterName = ScanFilter.BOOK.name,
+                                            filterStrength = ImageEnhancer.DEFAULT_STRENGTH
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        withContext(Dispatchers.Main) {
+                            batchDraft.addAll(added)
+                            saveCurrentDraft()
+                            if (added.isNotEmpty()) {
+                                Toast.makeText(context, "Added ${added.size} book page(s)", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    ScanCaptureMode.ID_CARD -> {
+                        val firstImported = container.fileStore.copyUriToImport(uris.first(), "jpg")
+                        if (firstImported != null) {
+                            val currentFront = idFrontPath
+                            if (uris.size >= 2) {
+                                val secondImported = container.fileStore.copyUriToImport(uris[1], "jpg")
+                                if (secondImported != null) {
+                                    val composite = container.fileStore.newScanFile("idcard", "jpg")
+                                    ImageEnhancer.composeIdCard(
+                                        firstImported.absolutePath,
+                                        secondImported.absolutePath,
+                                        composite,
+                                        idSideBySide
+                                    )
+                                    val page = ScanPageEntity(
+                                        id = UUID.randomUUID().toString(),
+                                        itemId = "",
+                                        orderIndex = 0,
+                                        originalPath = composite.absolutePath,
+                                        processedPath = composite.absolutePath,
+                                        filterName = ScanFilter.ORIGINAL.name,
+                                        filterStrength = ImageEnhancer.DEFAULT_STRENGTH
+                                    )
+                                    container.scanDraftStore.clear()
+                                    val item = container.repository.createScanItem("ID Card", targetFolderId, listOf(page))
+                                    withContext(Dispatchers.Main) {
+                                        idFrontPath = null
+                                        savedDraft = null
+                                        onScanCreated(item.id, false)
+                                    }
+                                }
+                            } else if (currentFront == null) {
+                                withContext(Dispatchers.Main) {
+                                    idFrontPath = firstImported.absolutePath
+                                    saveCurrentDraft()
+                                    Toast.makeText(context, "Front picked. Now pick or snap back.", Toast.LENGTH_SHORT).show()
+                                }
+                            } else {
+                                val composite = container.fileStore.newScanFile("idcard", "jpg")
+                                ImageEnhancer.composeIdCard(currentFront, firstImported.absolutePath, composite, idSideBySide)
+                                val page = ScanPageEntity(
+                                    id = UUID.randomUUID().toString(),
+                                    itemId = "",
+                                    orderIndex = 0,
+                                    originalPath = composite.absolutePath,
+                                    processedPath = composite.absolutePath,
+                                    filterName = ScanFilter.ORIGINAL.name,
+                                    filterStrength = ImageEnhancer.DEFAULT_STRENGTH
+                                )
+                                container.scanDraftStore.clear()
+                                val item = container.repository.createScanItem("ID Card", targetFolderId, listOf(page))
+                                withContext(Dispatchers.Main) {
+                                    idFrontPath = null
+                                    savedDraft = null
+                                    onScanCreated(item.id, false)
+                                }
+                            }
+                        }
+                    }
+                    ScanCaptureMode.SINGLE, ScanCaptureMode.QR -> {
+                        val created = mutableListOf<ScanPageEntity>()
+                        uris.forEachIndexed { idx, uri ->
+                            val imported = container.fileStore.copyUriToImport(uri, "jpg") ?: return@forEachIndexed
+                            val processed = container.fileStore.newScanFile("enh", "jpg")
+                            runCatching {
+                                ImageEnhancer.applyFilterToFile(
+                                    imported.absolutePath,
+                                    processed,
+                                    docFilter,
+                                    ImageEnhancer.DEFAULT_STRENGTH,
+                                    0
+                                )
+                            }.onSuccess { out ->
+                                created.add(
+                                    ScanPageEntity(
+                                        id = UUID.randomUUID().toString(),
+                                        itemId = "",
+                                        orderIndex = idx,
+                                        originalPath = imported.absolutePath,
+                                        processedPath = out.absolutePath,
+                                        filterName = docFilter.name,
+                                        filterStrength = ImageEnhancer.DEFAULT_STRENGTH
+                                    )
+                                )
+                            }
+                        }
+                        if (created.isNotEmpty()) {
+                            val appendTarget = appendToItemId
+                            if (appendTarget != null) {
+                                val existing = container.repository.getPages(appendTarget).toMutableList()
+                                created.forEach { p ->
+                                    existing.add(p.copy(itemId = appendTarget, orderIndex = existing.size))
+                                }
+                                container.repository.updateScanPages(appendTarget, existing)
+                                withContext(Dispatchers.Main) {
+                                    onScanCreated(appendTarget, false)
+                                }
+                            } else {
+                                val title = if (docFilter == ScanFilter.PHOTO) "Photo scan" else "Imported scan"
+                                val item = container.repository.createScanItem(title, targetFolderId, created)
+                                withContext(Dispatchers.Main) {
+                                    onScanCreated(item.id, false)
+                                }
+                            }
+                        }
                     }
                 }
-                capturing = false
-                if (created.isNotEmpty()) {
-                    val item = container.repository.createScanItem("Imported scan", targetFolderId, created)
-                    onScanCreated(item.id, true)
+            } finally {
+                withContext(Dispatchers.Main) {
+                    capturing = false
                 }
             }
         }
@@ -396,10 +584,10 @@ fun ScanScreen(
                     onScanCreated(appendTarget, false)
                 }
             } else {
-                val title = if (isBook) "Book scan" else "Document scan"
+                val title = if (isBook) "Book scan" else if (docFilter == ScanFilter.PHOTO) "Photo scan" else "Document scan"
                 val item = container.repository.createScanItem(title, targetFolderId, snapshot)
                 withContext(Dispatchers.Main) {
-                    onScanCreated(item.id, true)
+                    onScanCreated(item.id, false)
                 }
             }
         }
@@ -443,7 +631,7 @@ fun ScanScreen(
                                         } else rawFile
                                     } else rawFile
                                     val processed = container.fileStore.newScanFile("enh", "jpg")
-                                    ImageEnhancer.applyFilterToFile(srcFile.absolutePath, processed, docFilter, 48, 0)
+                                    ImageEnhancer.applyFilterToFile(srcFile.absolutePath, processed, docFilter, ImageEnhancer.DEFAULT_STRENGTH, 0)
                                     withContext(Dispatchers.Main) {
                                         batchDraft.add(
                                             ScanPageEntity(
@@ -453,7 +641,7 @@ fun ScanScreen(
                                                 originalPath = srcFile.absolutePath,
                                                 processedPath = processed.absolutePath,
                                                 filterName = docFilter.name,
-                                                filterStrength = 48
+                                                filterStrength = ImageEnhancer.DEFAULT_STRENGTH
                                             )
                                         )
                                         saveCurrentDraft()
@@ -495,7 +683,7 @@ fun ScanScreen(
                                     val added = mutableListOf<ScanPageEntity>()
                                     listOf(left, right).forEach { f ->
                                         val enhanced = container.fileStore.newScanFile("book_enh", "jpg")
-                                        ImageEnhancer.applyFilterToFile(f.absolutePath, enhanced, docFilter, 76, 0)
+                                        ImageEnhancer.applyFilterToFile(f.absolutePath, enhanced, ScanFilter.BOOK, ImageEnhancer.DEFAULT_STRENGTH, 0)
                                         added.add(
                                             ScanPageEntity(
                                                 id = UUID.randomUUID().toString(),
@@ -503,8 +691,8 @@ fun ScanScreen(
                                                 orderIndex = batchDraft.size + added.size,
                                                 originalPath = f.absolutePath,
                                                 processedPath = enhanced.absolutePath,
-                                                filterName = docFilter.name,
-                                                filterStrength = 76
+                                                filterName = ScanFilter.BOOK.name,
+                                                filterStrength = ImageEnhancer.DEFAULT_STRENGTH
                                             )
                                         )
                                     }
@@ -555,7 +743,7 @@ fun ScanScreen(
                 container.appScope.launch {
                     val processed = container.fileStore.newScanFile("enh", "jpg")
                     runCatching {
-                        ImageEnhancer.applyFilterToFile(croppedFile.absolutePath, processed, docFilter, 48, rot)
+                        ImageEnhancer.applyFilterToFile(croppedFile.absolutePath, processed, docFilter, ImageEnhancer.DEFAULT_STRENGTH, rot)
                     }.onSuccess { out ->
                         val page = ScanPageEntity(
                             id = UUID.randomUUID().toString(),
@@ -564,7 +752,7 @@ fun ScanScreen(
                             originalPath = croppedFile.absolutePath,
                             processedPath = out.absolutePath,
                             filterName = docFilter.name,
-                            filterStrength = 48
+                            filterStrength = ImageEnhancer.DEFAULT_STRENGTH
                         )
                         container.scanDraftStore.clear()
                         val appendTarget = appendToItemId
@@ -577,10 +765,11 @@ fun ScanScreen(
                                 onScanCreated(appendTarget, false)
                             }
                         } else {
-                            val item = container.repository.createScanItem("Document scan", targetFolderId, listOf(page))
+                            val title = if (docFilter == ScanFilter.PHOTO) "Photo scan" else "Document scan"
+                            val item = container.repository.createScanItem(title, targetFolderId, listOf(page))
                             withContext(Dispatchers.Main) {
                                 savedDraft = null
-                                onScanCreated(item.id, true)
+                                onScanCreated(item.id, false)
                             }
                         }
                     }.onFailure { err ->
@@ -775,10 +964,42 @@ fun ScanScreen(
                 }
             )
 
+            val swipeThresholdPx = with(density) { 56.dp.toPx() }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = 84.dp, bottom = 188.dp)
+                    .pointerInput(mode, qrResult) {
+                        var totalDrag = 0f
+                        var handled = false
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                totalDrag = 0f
+                                handled = false
+                            },
+                            onDragEnd = {
+                                totalDrag = 0f
+                                handled = false
+                            },
+                            onDragCancel = {
+                                totalDrag = 0f
+                                handled = false
+                            },
+                            onHorizontalDrag = { _, dragAmount ->
+                                if (handled || qrResult != null) return@detectHorizontalDragGestures
+                                totalDrag += dragAmount
+                                val modes = ScanCaptureMode.entries
+                                val curIdx = modes.indexOf(mode)
+                                if (totalDrag <= -swipeThresholdPx && curIdx < modes.lastIndex) {
+                                    handled = true
+                                    switchMode(modes[curIdx + 1])
+                                } else if (totalDrag >= swipeThresholdPx && curIdx > 0) {
+                                    handled = true
+                                    switchMode(modes[curIdx - 1])
+                                }
+                            }
+                        )
+                    }
             ) {
                 when (mode) {
                     ScanCaptureMode.QR -> {
@@ -908,21 +1129,9 @@ fun ScanScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (mode != ScanCaptureMode.QR) {
-                            Surface(
-                                shape = CircleShape,
-                                color = if (showFilterStrip) Color(0xFFF5F5F2) else Color(0xD91A1A1C),
-                                border = BorderStroke(1.dp, Color(0x33FFFFFF)),
-                                modifier = Modifier.clip(CircleShape).clickable {
-                                    showFilterStrip = !showFilterStrip
-                                }
-                            ) {
-                                Text(
-                                    text = "Filter: ${docFilter.label}",
-                                    style = G1Type.monoLabel,
-                                    color = if (showFilterStrip) Color(0xFF101011) else Color(0xFFF2F2EF),
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                                )
+                        if (mode != ScanCaptureMode.QR && batchDraft.isNotEmpty()) {
+                            CamTopIcon(Icons.Rounded.PhotoLibrary, "Add from gallery") {
+                                galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             }
                         }
                         CamTopIcon(
@@ -937,46 +1146,8 @@ fun ScanScreen(
                                 active = gridOn
                             ) { gridOn = !gridOn }
                         }
-                    }
-                }
-                androidx.compose.animation.AnimatedVisibility(visible = showFilterStrip && mode != ScanCaptureMode.QR) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(
-                            ScanFilter.ORIGINAL,
-                            ScanFilter.ENHANCE,
-                            ScanFilter.BW,
-                            ScanFilter.NO_SHADOW,
-                            ScanFilter.INK_BLACK,
-                            ScanFilter.INK_BLUE,
-                            ScanFilter.INK_RED,
-                            ScanFilter.GRAYSCALE,
-                            ScanFilter.LIGHTEN
-                        ).forEach { f ->
-                            val selected = docFilter == f
-                            Surface(
-                                shape = CircleShape,
-                                color = if (selected) Color(0xFFF5F5F2) else Color(0xCC222226),
-                                border = BorderStroke(1.dp, if (selected) Color.Transparent else Color(0x33FFFFFF)),
-                                modifier = Modifier.clip(CircleShape).clickable {
-                                    docFilter = f
-                                    val cur = container.prefsStore.load()
-                                    container.prefsStore.save(cur.copy(defaultFilter = f.name))
-                                    showFilterStrip = false
-                                }
-                            ) {
-                                Text(
-                                    text = f.label,
-                                    style = G1Type.monoLabel,
-                                    color = if (selected) Color(0xFF101011) else Color(0xFFF2F2EF),
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
-                            }
+                        CamTopIcon(Icons.Rounded.GridView, "All modes") {
+                            showAllModes = true
                         }
                     }
                 }
@@ -1031,11 +1202,39 @@ fun ScanScreen(
                     .padding(top = 12.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                val modeScroll = rememberScrollState()
+                LaunchedEffect(mode) {
+                    val idx = ScanCaptureMode.entries.indexOf(mode)
+                    val target = ((modeScroll.maxValue * idx) / (ScanCaptureMode.entries.lastIndex.coerceAtLeast(1)))
+                    modeScroll.animateScrollTo(target)
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp),
+                        .horizontalScroll(modeScroll)
+                        .padding(horizontal = 16.dp)
+                        .pointerInput(mode) {
+                            var totalDrag = 0f
+                            var handled = false
+                            detectHorizontalDragGestures(
+                                onDragStart = { totalDrag = 0f; handled = false },
+                                onDragEnd = { totalDrag = 0f; handled = false },
+                                onDragCancel = { totalDrag = 0f; handled = false },
+                                onHorizontalDrag = { _, dragAmount ->
+                                    if (handled) return@detectHorizontalDragGestures
+                                    totalDrag += dragAmount
+                                    val modes = ScanCaptureMode.entries
+                                    val curIdx = modes.indexOf(mode)
+                                    if (totalDrag <= -48f && curIdx < modes.lastIndex) {
+                                        handled = true
+                                        switchMode(modes[curIdx + 1])
+                                    } else if (totalDrag >= 48f && curIdx > 0) {
+                                        handled = true
+                                        switchMode(modes[curIdx - 1])
+                                    }
+                                }
+                            )
+                        },
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     ScanCaptureMode.entries.forEach { m ->
@@ -1043,11 +1242,7 @@ fun ScanScreen(
                         Column(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    mode = m
-                                    qrResult = null
-                                    if (m != ScanCaptureMode.ID_CARD) idFrontPath = null
-                                }
+                                .clickable { switchMode(m) }
                                 .padding(horizontal = 14.dp, vertical = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
@@ -1071,7 +1266,7 @@ fun ScanScreen(
                 if (mode == ScanCaptureMode.QR) {
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         G1PillButton(
-                            text = "Scan QR from gallery",
+                            text = "Pick QR from gallery",
                             icon = Icons.Rounded.PhotoLibrary,
                             inverted = true,
                             onClick = {
@@ -1095,8 +1290,8 @@ fun ScanScreen(
                                 saveCurrentDraft()
                             }
                         } else {
-                            CamBottomAction(Icons.Rounded.GridView, "All modes") {
-                                showAllModes = true
+                            CamBottomAction(Icons.Rounded.PhotoLibrary, "Gallery") {
+                                galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             }
                         }
 
@@ -1265,8 +1460,36 @@ fun ScanScreen(
 
             AnimatedVisibility(
                 visible = qrResult != null,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(150))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0x66000000))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { qrResult = null }
+                )
+            }
+
+            AnimatedVisibility(
+                visible = qrResult != null,
+                enter = slideInVertically(
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                    initialOffsetY = { (it * 0.65f).toInt() }
+                ) + scaleIn(
+                    animationSpec = spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMediumLow),
+                    initialScale = 0.88f
+                ) + fadeIn(tween(180)),
+                exit = slideOutVertically(
+                    animationSpec = tween(160),
+                    targetOffsetY = { (it * 0.5f).toInt() }
+                ) + scaleOut(
+                    animationSpec = tween(160),
+                    targetScale = 0.92f
+                ) + fadeOut(tween(140)),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -1338,47 +1561,126 @@ private fun QrResultCard(
     onSaveNote: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val badgeIcon = when (result.kind) {
+        "UPI Payment" -> Icons.Rounded.Payments
+        "Website Link" -> Icons.Rounded.Link
+        "Wi-Fi Config" -> Icons.Rounded.Wifi
+        "Email" -> Icons.Rounded.Email
+        "Phone" -> Icons.Rounded.Phone
+        "Contact Card" -> Icons.Rounded.ContactPhone
+        else -> Icons.Rounded.QrCode2
+    }
+    var popped by remember(result.raw) { mutableStateOf(false) }
+    LaunchedEffect(result.raw) { popped = true }
+    val badgeScale by animateFloatAsState(
+        targetValue = if (popped) 1f else 0.5f,
+        animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium),
+        label = "qrBadgeScale"
+    )
+    val colors = dev.anupam.g1axscan.core.designsystem.G1Theme.colors
     G1BentoCard(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(G1Spacing.cardPadding)
+        contentPadding = PaddingValues(G1Spacing.cardPaddingLarge)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("${result.kind} (${result.formatLabel})", style = G1Type.monoLabel, color = Color(0xFFA2A29E))
-            Icon(
-                Icons.Rounded.Close,
-                contentDescription = "Dismiss",
-                modifier = Modifier.size(22.dp).clickable(onClick = onDismiss)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xFF34D399).copy(alpha = 0.16f),
+                    contentColor = Color(0xFF34D399),
+                    modifier = Modifier
+                        .size(38.dp)
+                        .graphicsLayer(scaleX = badgeScale, scaleY = badgeScale)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(badgeIcon, contentDescription = null, modifier = Modifier.size(20.dp))
+                    }
+                }
+                Column {
+                    Text(result.kind, style = G1Type.title, color = colors.onCardPrimary)
+                    Text(result.formatLabel, style = G1Type.monoLabel, color = colors.onCardPrimaryMuted)
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onDismiss),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = "Dismiss",
+                    tint = colors.onCardPrimaryMuted,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(G1Spacing.sm))
+        G1DottedDivider()
+        Spacer(modifier = Modifier.height(G1Spacing.sm))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(G1Radius.md),
+            color = colors.cardSubtle,
+            border = BorderStroke(1.dp, colors.hairlineOnPrimary)
+        ) {
+            Text(
+                text = result.raw,
+                style = G1Type.bodyMedium,
+                color = colors.onCardPrimary,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
             )
         }
-        Spacer(modifier = Modifier.height(G1Spacing.xs))
-        Text(
-            text = result.raw,
-            style = G1Type.bodyMedium,
-            maxLines = 4,
-            overflow = TextOverflow.Ellipsis
-        )
         Spacer(modifier = Modifier.height(G1Spacing.md))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             QrAction(Icons.Rounded.ContentCopy, "Copy", onCopy)
             if (result.isUrl) QrAction(Icons.AutoMirrored.Rounded.OpenInNew, "Open", onOpen)
             QrAction(Icons.Rounded.Share, "Share", onShare)
-            QrAction(Icons.Rounded.EditNote, "Note", onSaveNote)
+            QrAction(Icons.Rounded.EditNote, "Save", onSaveNote)
+            QrAction(Icons.Rounded.Refresh, "Again", onDismiss)
         }
     }
 }
 
 @Composable
 private fun QrAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    val colors = dev.anupam.g1axscan.core.designsystem.G1Theme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.9f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        label = "qrActionScale"
+    )
     Column(
-        modifier = Modifier.clip(RoundedCornerShape(G1Radius.sm)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
+        modifier = Modifier
+            .graphicsLayer(scaleX = scale, scaleY = scale)
+            .clip(RoundedCornerShape(G1Radius.md))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp))
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(label, style = G1Type.label)
+        Surface(
+            shape = CircleShape,
+            color = colors.cardSubtle,
+            border = BorderStroke(1.dp, colors.hairlineOnPrimary),
+            modifier = Modifier.size(38.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = label, tint = colors.onCardPrimary, modifier = Modifier.size(18.dp))
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(label, style = G1Type.label, color = colors.onCardPrimary)
     }
 }

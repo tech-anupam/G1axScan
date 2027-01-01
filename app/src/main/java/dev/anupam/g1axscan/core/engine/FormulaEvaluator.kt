@@ -50,10 +50,15 @@ object FormulaEvaluator {
         s.toDoubleOrNull()?.let { return it }
 
         val fnMatch = funcRegex.matchEntire(s)
-        if (fnMatch != null) {
+        if (fnMatch != null && isSingleWrappedCall(s, fnMatch.groupValues[1].length)) {
             val name = fnMatch.groupValues[1].uppercase(Locale.ENGLISH)
             val argStr = fnMatch.groupValues[2]
             val args = splitTopLevelArgs(argStr)
+            if (name == "IF") {
+                return if (args.size < 3) 0.0
+                else if (evalCondition(args[0], getter, visited)) evalExpr(args[1], getter, visited)
+                else evalExpr(args[2], getter, visited)
+            }
             val values = args.flatMap { arg -> expandArg(arg, getter, visited) }
             return when (name) {
                 "SUM" -> values.sum()
@@ -62,23 +67,18 @@ object FormulaEvaluator {
                 "MAX" -> values.maxOrNull() ?: 0.0
                 "COUNT" -> values.size.toDouble()
                 "ABS" -> abs(values.firstOrNull() ?: 0.0)
-                "IF" -> {
-                    if (args.size < 3) 0.0
-                    else if (evalCondition(args[0], getter, visited)) evalExpr(args[1], getter, visited)
-                    else evalExpr(args[2], getter, visited)
-                }
                 else -> throw IllegalArgumentException("Unknown function")
             }
         }
 
-        val addIdx = findTopLevelOp(s, charArrayOf('+', '-'))
+        val addIdx = findTopLevelOp(s, charArrayOf('+', '-'), skipUnarySign = true)
         if (addIdx > 0) {
             val left = evalExpr(s.substring(0, addIdx), getter, visited)
             val right = evalExpr(s.substring(addIdx + 1), getter, visited)
             return if (s[addIdx] == '+') left + right else left - right
         }
 
-        val mulIdx = findTopLevelOp(s, charArrayOf('*', '/'))
+        val mulIdx = findTopLevelOp(s, charArrayOf('*', '/'), skipUnarySign = false)
         if (mulIdx > 0) {
             val left = evalExpr(s.substring(0, mulIdx), getter, visited)
             val right = evalExpr(s.substring(mulIdx + 1), getter, visited)
@@ -88,7 +88,7 @@ object FormulaEvaluator {
             }
         }
 
-        if (s.startsWith("(") && s.endsWith(")")) {
+        if (s.startsWith("(") && s.endsWith(")") && isOuterParenWrapped(s)) {
             return evalExpr(s.substring(1, s.length - 1), getter, visited)
         }
 
@@ -182,14 +182,52 @@ object FormulaEvaluator {
         return out.filter { it.isNotBlank() }
     }
 
-    private fun findTopLevelOp(s: String, ops: CharArray): Int {
+    private fun isSingleWrappedCall(s: String, nameLen: Int): Boolean {
+        if (nameLen >= s.length || s[nameLen] != '(') return false
+        var depth = 0
+        for (i in nameLen until s.length) {
+            when (s[i]) {
+                '(' -> depth++
+                ')' -> {
+                    depth--
+                    if (depth == 0) return i == s.lastIndex
+                }
+            }
+        }
+        return false
+    }
+
+    private fun isOuterParenWrapped(s: String): Boolean {
+        if (!s.startsWith("(") || !s.endsWith(")")) return false
+        var depth = 0
+        for (i in s.indices) {
+            when (s[i]) {
+                '(' -> depth++
+                ')' -> {
+                    depth--
+                    if (depth == 0) return i == s.lastIndex
+                }
+            }
+        }
+        return false
+    }
+
+    private fun findTopLevelOp(s: String, ops: CharArray, skipUnarySign: Boolean): Int {
         var depth = 0
         for (i in s.lastIndex downTo 1) {
             val ch = s[i]
             when (ch) {
                 ')' -> depth++
                 '(' -> depth--
-                else -> if (depth == 0 && ch in ops) return i
+                else -> if (depth == 0 && ch in ops) {
+                    if (skipUnarySign && (ch == '+' || ch == '-')) {
+                        val prev = s.substring(0, i).trimEnd().lastOrNull()
+                        if (prev == null || prev in charArrayOf('+', '-', '*', '/', '(')) {
+                            continue
+                        }
+                    }
+                    return i
+                }
             }
         }
         return -1

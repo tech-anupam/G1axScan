@@ -151,6 +151,8 @@ fun AiStudyScreen(
     var showThreads by remember { mutableStateOf(false) }
     var showPreSend by remember { mutableStateOf(false) }
     var reviewBeforeSend by remember { mutableStateOf(false) }
+    var webSearchOn by remember { mutableStateOf(false) }
+    var deepResearchOn by remember { mutableStateOf(false) }
     var queuePaused by remember { mutableStateOf(false) }
 
     var isStreaming by remember { mutableStateOf(false) }
@@ -253,7 +255,9 @@ fun AiStudyScreen(
                 pyq = req.pyq,
                 imagePaths = req.imagePaths,
                 outputMode = req.target.label,
-                history = history
+                history = history,
+                webSearch = req.webSearch,
+                deepResearch = req.deepResearch
             )
             val result = try {
                 container.aiClient.streamGenerate(
@@ -340,7 +344,9 @@ fun AiStudyScreen(
             target = target,
             imagePaths = attachedImages.toList(),
             syllabus = syllabus.trim(),
-            pyq = pyq.trim()
+            pyq = pyq.trim(),
+            webSearch = webSearchOn,
+            deepResearch = deepResearchOn
         )
         prompt = ""
         attachedImages.clear()
@@ -391,7 +397,9 @@ fun AiStudyScreen(
                             target = target,
                             imagePaths = attachedImages.toList(),
                             syllabus = syllabus.trim(),
-                            pyq = pyq.trim()
+                            pyq = pyq.trim(),
+                            webSearch = webSearchOn,
+                            deepResearch = deepResearchOn
                         )
                         prompt = ""
                         attachedImages.clear()
@@ -522,7 +530,7 @@ fun AiStudyScreen(
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = colors.textPrimary)
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text("AI STUDIO", style = G1Type.displayCard, color = colors.textPrimary, maxLines = 1)
+                Text("AI HELPER", style = G1Type.displayCard, color = colors.textPrimary, maxLines = 1)
                 Text(
                     text = if (hasKey) "${prefs.aiProvider.label}  |  ${prefs.aiModel}" else "BYOK locked",
                     style = G1Type.monoLabel,
@@ -572,10 +580,10 @@ fun AiStudyScreen(
             if (messages.isEmpty()) {
                 item {
                     G1BentoCard(contentPadding = PaddingValues(G1Spacing.cardPaddingLarge)) {
-                        Text("Create & queue prompts", style = G1Type.displayCard, color = colors.onCardPrimary)
+                        Text("Chat, research & create files", style = G1Type.displayCard, color = colors.onCardPrimary)
                         Spacer(modifier = Modifier.height(G1Spacing.xs))
                         Text(
-                            "Generate Notes, Word Docs, and Excel sheets with live preview. Stop anytime, queue multiple follow-up prompts, save inside G1axScan, or export and share.",
+                            "Clean Markdown with zero filler or em dashes. Generate downloadable files, live Excel sheets, or run Search and Deep Research.",
                             style = G1Type.caption,
                             color = colors.onCardPrimaryMuted
                         )
@@ -586,17 +594,27 @@ fun AiStudyScreen(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(G1Spacing.xs)
                         ) {
-                            StarterChip("Study Notes") {
-                                target = AiOutputTarget.NOTE
-                                prompt = "Create structured exam notes with key formulas, definitions, and likely questions."
+                            StarterChip("About G1axScan") {
+                                target = AiOutputTarget.CHAT
+                                prompt = "Explain what G1axScan can do, which filters work best for ID cards and books, and how it keeps my files private."
                             }
-                            StarterChip("Expense Excel") {
+                            StarterChip("Create Files") {
+                                target = AiOutputTarget.CHAT
+                                prompt = "Create two files: summary.md (key points) and checklist.csv (Task, Owner, Status). Wrap each file with ```ext file=name.ext."
+                            }
+                            StarterChip("Deep Research") {
+                                target = AiOutputTarget.DOC
+                                deepResearchOn = true
+                                webSearchOn = true
+                                prompt = "Run deep research comparing solar vs battery storage costs for homes with a comparison table and recommendations."
+                            }
+                            StarterChip("Budget Excel") {
                                 target = AiOutputTarget.SHEET
                                 prompt = "Create a monthly budget Excel sheet in CSV with Category, Budget, Actual, Variance, and =SUM totals."
                             }
-                            StarterChip("Project Doc") {
-                                target = AiOutputTarget.DOC
-                                prompt = "Write a clean project proposal doc with headings, bullet points, timeline table, and summary."
+                            StarterChip("Study Notes") {
+                                target = AiOutputTarget.NOTE
+                                prompt = "Create structured exam notes with key formulas, definitions, and likely questions."
                             }
                         }
                     }
@@ -608,7 +626,7 @@ fun AiStudyScreen(
                     UserPromptBubble(msg)
                 } else {
                     val showRaw = rawToggleMap[msg.id] ?: false
-                    AssistantOutputCard(
+                    AssistantTurnBlock(
                         msg = msg,
                         showRaw = showRaw,
                         onToggleRaw = { rawToggleMap[msg.id] = !showRaw },
@@ -632,7 +650,46 @@ fun AiStudyScreen(
                             val json = AiOutputParser.toSheetJson(AiOutputParser.parseSheetModel(msg.text))
                             onSaveAsSheet(title, json)
                         },
-                        onExport = { exportTargetMsg = msg }
+                        onExport = { exportTargetMsg = msg },
+                        onCopyFile = { f ->
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText(f.fileName, f.content))
+                            Toast.makeText(context, "Copied ${f.fileName}", Toast.LENGTH_SHORT).show()
+                        },
+                        onSaveFile = { f ->
+                            scope.launch {
+                                val base = f.fileName.substringBeforeLast('.').ifBlank { "file" }
+                                val ext = f.fileName.substringAfterLast('.', "txt").ifBlank { "txt" }
+                                val out = container.fileStore.newExportFile(base, ext)
+                                withContext(Dispatchers.IO) { out.writeText(f.content, Charsets.UTF_8) }
+                                val mime = mimeForExtension(ext)
+                                val ok = container.fileStore.saveToDownloads(out, f.fileName, mime)
+                                Toast.makeText(context, if (ok) "Saved ${f.fileName} to Downloads" else "Save failed", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onShareFile = { f ->
+                            scope.launch {
+                                val base = f.fileName.substringBeforeLast('.').ifBlank { "file" }
+                                val ext = f.fileName.substringAfterLast('.', "txt").ifBlank { "txt" }
+                                val out = container.fileStore.newExportFile(base, ext)
+                                withContext(Dispatchers.IO) { out.writeText(f.content, Charsets.UTF_8) }
+                                container.fileStore.shareFile(out, mimeForExtension(ext))
+                            }
+                        },
+                        onOpenFileAsSheet = { f ->
+                            val title = f.fileName.substringBeforeLast('.').ifBlank { "AI Sheet" }
+                            val json = AiOutputParser.toSheetJson(AiOutputParser.parseSheetModel(f.content))
+                            onSaveAsSheet(title, json)
+                        },
+                        onSaveFileAsNote = { f ->
+                            val title = f.fileName.substringBeforeLast('.').ifBlank { "AI Note" }
+                            onSaveAsNote(title, f.content)
+                        },
+                        onSaveFileAsDoc = { f ->
+                            val title = f.fileName.substringBeforeLast('.').ifBlank { "AI Doc" }
+                            val json = AiOutputParser.toDocJson(AiOutputParser.parseDocBlocks(f.content))
+                            onSaveAsDoc(title, json)
+                        }
                     )
                 }
             }
@@ -815,6 +872,16 @@ fun AiStudyScreen(
                         G1FilterChip(t.label, selected = target == t, onClick = { target = t })
                     }
                     G1FilterChip(
+                        label = "Search",
+                        selected = webSearchOn,
+                        onClick = { webSearchOn = !webSearchOn }
+                    )
+                    G1FilterChip(
+                        label = "Research",
+                        selected = deepResearchOn,
+                        onClick = { deepResearchOn = !deepResearchOn }
+                    )
+                    G1FilterChip(
                         label = if (attachedImages.isNotEmpty()) "Context (${attachedImages.size})" else "Context",
                         selected = showContext,
                         onClick = { showContext = !showContext }
@@ -901,10 +968,10 @@ private fun UserPromptBubble(msg: AiMessage) {
     val colors = G1Theme.colors
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Surface(
-            shape = RoundedCornerShape(G1Radius.md),
+            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 6.dp, bottomEnd = 16.dp, bottomStart = 16.dp),
             color = colors.cardInverted,
             contentColor = colors.onCardInverted,
-            modifier = Modifier.fillMaxWidth(0.88f)
+            modifier = Modifier.fillMaxWidth(0.86f)
         ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
@@ -926,7 +993,7 @@ private fun UserPromptBubble(msg: AiMessage) {
 }
 
 @Composable
-private fun AssistantOutputCard(
+private fun AssistantTurnBlock(
     msg: AiMessage,
     showRaw: Boolean,
     onToggleRaw: () -> Unit,
@@ -936,43 +1003,125 @@ private fun AssistantOutputCard(
     onSaveNote: () -> Unit,
     onSaveDoc: () -> Unit,
     onSaveSheet: () -> Unit,
-    onExport: () -> Unit
+    onExport: () -> Unit,
+    onCopyFile: (AiGeneratedFile) -> Unit,
+    onSaveFile: (AiGeneratedFile) -> Unit,
+    onShareFile: (AiGeneratedFile) -> Unit,
+    onOpenFileAsSheet: (AiGeneratedFile) -> Unit,
+    onSaveFileAsNote: (AiGeneratedFile) -> Unit,
+    onSaveFileAsDoc: (AiGeneratedFile) -> Unit
 ) {
     val colors = G1Theme.colors
-    G1BentoCard(contentPadding = PaddingValues(12.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = when (msg.status) {
-                        "streaming" -> "LIVE PREVIEW"
-                        "stopped" -> "STOPPED"
-                        "error" -> "ERROR"
-                        else -> msg.target.label.uppercase()
-                    },
-                    style = G1Type.monoLabel,
-                    color = if (msg.status == "streaming" || msg.status == "error") AccentRed else colors.onCardPrimaryMuted
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(G1Radius.pill))
-                        .clickable(onClick = onToggleRaw),
-                    shape = RoundedCornerShape(G1Radius.pill),
-                    color = colors.cardSubtle
-                ) {
-                    Text(
-                        text = if (showRaw) "Preview" else "Raw",
-                        style = G1Type.monoLabel,
-                        color = colors.onCardPrimary,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
+    val parsed = remember(msg.text, msg.target) {
+        AiOutputParser.splitProseAndFiles(
+            raw = msg.text,
+            treatPureCsvAsFile = msg.target == AiOutputTarget.SHEET
+        )
+    }
+    val isStreaming = msg.status == "streaming"
+    val showBubble = showRaw || parsed.proseSegments.isNotEmpty() || parsed.files.isEmpty() || (isStreaming && parsed.files.isEmpty())
+
+    Column(
+        modifier = Modifier.fillMaxWidth(0.95f),
+        horizontalAlignment = Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (showBubble) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(topStart = 6.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 16.dp),
+                color = colors.cardPrimary,
+                contentColor = colors.onCardPrimary,
+                border = BorderStroke(1.dp, if (isStreaming) AccentRed.copy(alpha = 0.55f) else colors.hairlineOnPrimary)
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = when (msg.status) {
+                                "streaming" -> "AI HELPER  |  LIVE"
+                                "stopped" -> "AI HELPER  |  STOPPED"
+                                "error" -> "AI HELPER  |  ERROR"
+                                else -> "AI HELPER  |  ${msg.target.label.uppercase()}"
+                            },
+                            style = G1Type.monoLabel,
+                            color = if (isStreaming || msg.status == "error") AccentRed else colors.onCardPrimaryMuted
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(G1Radius.pill))
+                                    .clickable(onClick = onToggleRaw),
+                                shape = RoundedCornerShape(G1Radius.pill),
+                                color = colors.cardSubtle
+                            ) {
+                                Text(
+                                    text = if (showRaw) "Preview" else "Raw",
+                                    style = G1Type.monoLabel,
+                                    color = colors.onCardPrimary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            if (isStreaming) {
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(G1Radius.pill))
+                                        .clickable(onClick = onStop),
+                                    shape = RoundedCornerShape(G1Radius.pill),
+                                    color = AccentRed
+                                ) {
+                                    Text(
+                                        "Stop",
+                                        style = G1Type.monoLabel,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (showRaw) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(G1Radius.sm),
+                            color = colors.cardSubtle
+                        ) {
+                            Text(
+                                text = msg.text.ifBlank { "Generating..." },
+                                style = G1Type.monoLabel,
+                                color = colors.onCardPrimary,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    } else {
+                        AiProseSegmentsView(
+                            segments = parsed.proseSegments,
+                            emptyPlaceholder = if (isStreaming) "Thinking..." else "",
+                            onCopySnippet = onCopyFile
+                        )
+                    }
                 }
-                if (msg.status == "streaming") {
+            }
+        }
+
+        // Separate Antigravity-style standalone file artifact cards outside the prose bubble
+        if (!showRaw && parsed.files.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (parsed.files.size == 1) "CREATED FILE" else "CREATED FILES (${parsed.files.size})",
+                    style = G1Type.monoLabel,
+                    color = colors.textMuted
+                )
+                if (!showBubble && isStreaming) {
                     Surface(
                         modifier = Modifier
                             .clip(RoundedCornerShape(G1Radius.pill))
@@ -989,31 +1138,29 @@ private fun AssistantOutputCard(
                     }
                 }
             }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        if (showRaw) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(G1Radius.sm),
-                color = colors.cardSubtle
-            ) {
-                Text(
-                    text = msg.text.ifBlank { "Generating..." },
-                    style = G1Type.monoLabel,
-                    color = colors.onCardPrimary,
-                    modifier = Modifier.padding(10.dp)
+            parsed.files.forEachIndexed { idx, fileObj ->
+                AiFileArtifactCard(
+                    file = fileObj,
+                    isLive = isStreaming && idx == parsed.files.lastIndex,
+                    onCopyFile = onCopyFile,
+                    onSaveFile = onSaveFile,
+                    onShareFile = onShareFile,
+                    onOpenAsSheet = onOpenFileAsSheet,
+                    onSaveAsNote = onSaveFileAsNote,
+                    onSaveAsDoc = onSaveFileAsDoc
                 )
             }
-        } else {
-            AiLivePreviewCard(text = msg.text, target = msg.target)
         }
-        if (msg.text.isNotBlank() && msg.status != "streaming") {
-            Spacer(modifier = Modifier.height(8.dp))
+
+        if (msg.text.isNotBlank() && !isStreaming) {
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (!showBubble) {
+                    ActionMiniPill("Raw", onToggleRaw)
+                }
                 ActionMiniPill("Save Note", onSaveNote)
                 ActionMiniPill("Save Doc", onSaveDoc)
                 ActionMiniPill("Save Excel", onSaveSheet)
@@ -1094,6 +1241,15 @@ private fun CircleActionIcon(
             Icon(icon, contentDescription = description, modifier = Modifier.size(18.dp))
         }
     }
+}
+
+private fun mimeForExtension(ext: String): String = when (ext.lowercase()) {
+    "csv" -> "text/csv"
+    "json" -> "application/json"
+    "md" -> "text/markdown"
+    "html", "htm" -> "text/html"
+    "xml" -> "application/xml"
+    else -> "text/plain"
 }
 
 @Composable

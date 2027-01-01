@@ -9,9 +9,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,7 +31,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,8 +41,11 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Checkbox
@@ -84,12 +90,12 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 enum class PdfToolMode(val label: String) {
-    TARGET_KB("Target KB"),
-    COMPRESS("Compress"),
-    IMG_TO_PDF("Images to PDF"),
-    MERGE("Merge"),
-    SPLIT("Split / Extract"),
-    REORDER("Reorder")
+    TARGET_KB("Reduce Size"),
+    COMPRESS("Compress PDF"),
+    IMG_TO_PDF("Photos to PDF"),
+    MERGE("Merge PDFs"),
+    SPLIT("Split PDF"),
+    REORDER("Reorder PDF")
 }
 
 private data class PdfPageRow(
@@ -110,6 +116,7 @@ fun PdfToolsScreen(
     val scope = rememberCoroutineScope()
 
     var mode by remember { mutableStateOf(initialMode) }
+    var showToolPicker by remember { mutableStateOf(false) }
     var busyLabel by remember { mutableStateOf<String?>(null) }
 
     var pickedPdf by remember { mutableStateOf(initialPdfFile) }
@@ -123,6 +130,14 @@ fun PdfToolsScreen(
     val mergeFiles = remember { mutableStateListOf<File>() }
     val pageRows = remember { mutableStateListOf<PdfPageRow>() }
     var lastOutputFile by remember { mutableStateOf<File?>(null) }
+    var draggingMergeIdx by remember { mutableStateOf<Int?>(null) }
+    var dragMergeOffsetY by remember { mutableFloatStateOf(0f) }
+    var draggingPageIdx by remember { mutableStateOf<Int?>(null) }
+    var dragPageOffsetY by remember { mutableFloatStateOf(0f) }
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val mergeRowHeightPx = with(density) { 62.dp.toPx() }
+    val pageRowHeightPx = with(density) { 86.dp.toPx() }
 
     LaunchedEffect(initialPdfFile) {
         val f = initialPdfFile ?: return@LaunchedEffect
@@ -200,6 +215,17 @@ fun PdfToolsScreen(
         previewBmp = container.pdfEngine.renderPage(out, 0, 1080)
     }
 
+    if (showToolPicker) {
+        PdfToolsMenuSheet(
+            selectedMode = mode,
+            onDismiss = { showToolPicker = false },
+            onSelectTool = { selected ->
+                mode = selected
+                lastOutputFile = null
+            }
+        )
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
@@ -234,19 +260,67 @@ fun PdfToolsScreen(
             }
 
             item {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(G1Spacing.sm)
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(G1Radius.card))
+                        .clickable { showToolPicker = true },
+                    shape = RoundedCornerShape(G1Radius.card),
+                    color = colors.cardPrimary,
+                    contentColor = colors.onCardPrimary,
+                    border = BorderStroke(1.dp, colors.hairlineOnPrimary)
                 ) {
-                    PdfToolMode.entries.forEach { m ->
-                        G1FilterChip(
-                            label = m.label,
-                            selected = mode == m,
-                            onClick = {
-                                mode = m
-                                lastOutputFile = null
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.cardInverted,
+                            contentColor = colors.onCardInverted,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = mode.icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
-                        )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = mode.label,
+                                style = G1Type.title,
+                                color = colors.onCardPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = mode.subtitle,
+                                style = G1Type.caption,
+                                color = colors.onCardPrimaryMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.cardSubtle,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = "Switch tool",
+                                    tint = colors.onCardPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -325,11 +399,15 @@ fun PdfToolsScreen(
 
                     compressionResult?.let { res ->
                         item {
-                            val saved = if (res.beforeBytes > 0) {
+                            val saved = if (res.beforeBytes > 0 && res.afterBytes < res.beforeBytes) {
                                 ((res.beforeBytes - res.afterBytes) * 100f / res.beforeBytes).toInt()
                             } else 0
                             G1BentoCard(inverted = true, contentPadding = PaddingValues(G1Spacing.cardPaddingLarge)) {
-                                Text("Before / After", style = G1Type.displayCard, color = colors.onCardInverted)
+                                Text(
+                                    text = if (res.keptOriginal) "Already smallest" else "Before / After",
+                                    style = G1Type.displayCard,
+                                    color = colors.onCardInverted
+                                )
                                 Spacer(modifier = Modifier.height(G1Spacing.sm))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -340,13 +418,25 @@ fun PdfToolsScreen(
                                         Text(FileStore.formatBytes(res.beforeBytes), style = G1Type.displayCard, color = colors.onCardInverted)
                                     }
                                     Column(horizontalAlignment = Alignment.End) {
-                                        Text("COMPRESSED", style = G1Type.monoLabel, color = colors.onCardInvertedMuted)
-                                        Text(FileStore.formatBytes(res.afterBytes), style = G1Type.displayCard, color = colors.onCardInverted)
+                                        Text(
+                                            text = if (res.keptOriginal) "KEPT ORIGINAL" else "SMALLER PDF",
+                                            style = G1Type.monoLabel,
+                                            color = colors.onCardInvertedMuted
+                                        )
+                                        Text(
+                                            text = FileStore.formatBytes(res.afterBytes),
+                                            style = G1Type.displayCard,
+                                            color = if (res.keptOriginal) colors.onCardInverted else Color(0xFF22C55E)
+                                        )
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(G1Spacing.xs))
                                 Text(
-                                    text = "Saved $saved%  |  ${res.pageCount} pages  |  ${res.imagesReencoded} images re-encoded",
+                                    text = if (res.keptOriginal) {
+                                        "File was already well compressed. Original kept so size never increases."
+                                    } else {
+                                        "Reduced by $saved%  |  ${res.pageCount} pages  |  ${res.imagesReencoded} images optimized"
+                                    },
                                     style = G1Type.monoLabel,
                                     color = colors.onCardInvertedMuted
                                 )
@@ -475,18 +565,76 @@ fun PdfToolsScreen(
                         }
                     }
                     itemsIndexed(mergeFiles) { idx, file ->
-                        G1BentoCard(contentPadding = PaddingValues(horizontal = G1Spacing.md, vertical = 10.dp)) {
+                        val isDragging = draggingMergeIdx == idx
+                        G1BentoCard(
+                            modifier = Modifier
+                                .zIndex(if (isDragging) 2f else 0f)
+                                .graphicsLayer {
+                                    translationY = if (isDragging) dragMergeOffsetY else 0f
+                                    scaleX = if (isDragging) 1.02f else 1f
+                                    scaleY = if (isDragging) 1.02f else 1f
+                                },
+                            inverted = isDragging,
+                            contentPadding = PaddingValues(horizontal = G1Spacing.md, vertical = 10.dp)
+                        ) {
+                            val fg = if (isDragging) colors.onCardInverted else colors.onCardPrimary
+                            val fgMuted = if (isDragging) colors.onCardInvertedMuted else colors.onCardPrimaryMuted
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                                Text("${idx + 1}.", style = G1Type.monoLabel, color = colors.onCardPrimaryMuted)
-                                Spacer(modifier = Modifier.width(G1Spacing.sm))
-                                Text(file.name, style = G1Type.body, color = colors.onCardPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", modifier = Modifier.size(32.dp).clickable(enabled = idx > 0) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DragIndicator,
+                                    contentDescription = "Drag to reorder",
+                                    tint = fgMuted,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .pointerInput(mergeFiles.size, idx) {
+                                            detectDragGestures(
+                                                onDragStart = {
+                                                    draggingMergeIdx = idx
+                                                    dragMergeOffsetY = 0f
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                },
+                                                onDragEnd = {
+                                                    draggingMergeIdx = null
+                                                    dragMergeOffsetY = 0f
+                                                },
+                                                onDragCancel = {
+                                                    draggingMergeIdx = null
+                                                    dragMergeOffsetY = 0f
+                                                },
+                                                onDrag = { change, drag ->
+                                                    change.consume()
+                                                    dragMergeOffsetY += drag.y
+                                                    val cur = draggingMergeIdx ?: return@detectDragGestures
+                                                    if (dragMergeOffsetY > mergeRowHeightPx * 0.65f && cur < mergeFiles.lastIndex) {
+                                                        val tmp = mergeFiles[cur + 1]
+                                                        mergeFiles[cur + 1] = mergeFiles[cur]
+                                                        mergeFiles[cur] = tmp
+                                                        draggingMergeIdx = cur + 1
+                                                        dragMergeOffsetY -= mergeRowHeightPx
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    } else if (dragMergeOffsetY < -mergeRowHeightPx * 0.65f && cur > 0) {
+                                                        val tmp = mergeFiles[cur - 1]
+                                                        mergeFiles[cur - 1] = mergeFiles[cur]
+                                                        mergeFiles[cur] = tmp
+                                                        draggingMergeIdx = cur - 1
+                                                        dragMergeOffsetY += mergeRowHeightPx
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                }
+                                            )
+                                        }
+                                        .padding(6.dp)
+                                )
+                                Text("${idx + 1}.", style = G1Type.monoLabel, color = fgMuted)
+                                Spacer(modifier = Modifier.width(G1Spacing.xs))
+                                Text(file.name, style = G1Type.body, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = fg, modifier = Modifier.size(30.dp).clickable(enabled = idx > 0) {
                                     val t = mergeFiles[idx - 1]; mergeFiles[idx - 1] = mergeFiles[idx]; mergeFiles[idx] = t
-                                }.padding(6.dp))
-                                Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", modifier = Modifier.size(32.dp).clickable(enabled = idx < mergeFiles.lastIndex) {
+                                }.padding(5.dp))
+                                Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = fg, modifier = Modifier.size(30.dp).clickable(enabled = idx < mergeFiles.lastIndex) {
                                     val t = mergeFiles[idx + 1]; mergeFiles[idx + 1] = mergeFiles[idx]; mergeFiles[idx] = t
-                                }.padding(6.dp))
-                                Icon(Icons.Rounded.Delete, contentDescription = "Remove", tint = AccentRed, modifier = Modifier.size(32.dp).clickable { mergeFiles.removeAt(idx) }.padding(6.dp))
+                                }.padding(5.dp))
+                                Icon(Icons.Rounded.Delete, contentDescription = "Remove", tint = AccentRed, modifier = Modifier.size(30.dp).clickable { mergeFiles.removeAt(idx) }.padding(5.dp))
                             }
                         }
                     }
@@ -543,9 +691,117 @@ fun PdfToolsScreen(
                             }
                         }
                     }
-                    itemsIndexed(pageRows) { idx, row ->
-                        G1BentoCard(contentPadding = PaddingValues(10.dp)) {
+                    if (pageRows.isNotEmpty()) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(G1Spacing.xs),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val allChecked = pageRows.all { it.selected }
+                                G1FilterChip(
+                                    label = if (allChecked) "None" else "All",
+                                    selected = allChecked,
+                                    onClick = {
+                                        val next = !allChecked
+                                        for (i in pageRows.indices) pageRows[i] = pageRows[i].copy(selected = next)
+                                    }
+                                )
+                                if (mode == PdfToolMode.REORDER) {
+                                    G1FilterChip(
+                                        label = "Reverse",
+                                        selected = false,
+                                        onClick = {
+                                            val rev = pageRows.reversed()
+                                            pageRows.clear()
+                                            pageRows.addAll(rev)
+                                        }
+                                    )
+                                    G1FilterChip(
+                                        label = "Reset",
+                                        selected = false,
+                                        onClick = {
+                                            val sorted = pageRows.sortedBy { it.originalIndex }.map { it.copy(selected = true) }
+                                            pageRows.clear()
+                                            pageRows.addAll(sorted)
+                                        }
+                                    )
+                                }
+                                Spacer(modifier = Modifier.weight(1f))
+                                if (mode == PdfToolMode.REORDER) {
+                                    Text(
+                                        text = "Drag handle",
+                                        style = G1Type.monoLabel,
+                                        color = colors.textMuted
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    itemsIndexed(pageRows, key = { _, row -> row.originalIndex }) { idx, row ->
+                        val isDragging = draggingPageIdx == idx
+                        val fg = if (isDragging) colors.onCardInverted else colors.onCardPrimary
+                        val fgMuted = if (isDragging) colors.onCardInvertedMuted else colors.onCardPrimaryMuted
+                        G1BentoCard(
+                            modifier = Modifier
+                                .zIndex(if (isDragging) 2f else 0f)
+                                .graphicsLayer {
+                                    translationY = if (isDragging) dragPageOffsetY else 0f
+                                    scaleX = if (isDragging) 1.02f else 1f
+                                    scaleY = if (isDragging) 1.02f else 1f
+                                },
+                            inverted = isDragging,
+                            contentPadding = PaddingValues(10.dp)
+                        ) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                if (mode == PdfToolMode.REORDER) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DragIndicator,
+                                        contentDescription = "Drag to reorder page",
+                                        tint = fgMuted,
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .pointerInput(pageRows.size, row.originalIndex) {
+                                                detectDragGestures(
+                                                    onDragStart = {
+                                                        draggingPageIdx = pageRows.indexOfFirst { it.originalIndex == row.originalIndex }
+                                                            .takeIf { it >= 0 }
+                                                        dragPageOffsetY = 0f
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    },
+                                                    onDragEnd = {
+                                                        draggingPageIdx = null
+                                                        dragPageOffsetY = 0f
+                                                    },
+                                                    onDragCancel = {
+                                                        draggingPageIdx = null
+                                                        dragPageOffsetY = 0f
+                                                    },
+                                                    onDrag = { change, drag ->
+                                                        change.consume()
+                                                        dragPageOffsetY += drag.y
+                                                        val cur = draggingPageIdx ?: return@detectDragGestures
+                                                        if (dragPageOffsetY > pageRowHeightPx * 0.65f && cur < pageRows.lastIndex) {
+                                                            val t = pageRows[cur + 1]
+                                                            pageRows[cur + 1] = pageRows[cur]
+                                                            pageRows[cur] = t
+                                                            draggingPageIdx = cur + 1
+                                                            dragPageOffsetY -= pageRowHeightPx
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        } else if (dragPageOffsetY < -pageRowHeightPx * 0.65f && cur > 0) {
+                                                            val t = pageRows[cur - 1]
+                                                            pageRows[cur - 1] = pageRows[cur]
+                                                            pageRows[cur] = t
+                                                            draggingPageIdx = cur - 1
+                                                            dragPageOffsetY += pageRowHeightPx
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                            .padding(6.dp)
+                                    )
+                                }
                                 Checkbox(checked = row.selected, onCheckedChange = { c -> pageRows[idx] = row.copy(selected = c) })
                                 row.thumb?.let {
                                     Image(
@@ -556,14 +812,27 @@ fun PdfToolsScreen(
                                     )
                                     Spacer(modifier = Modifier.width(G1Spacing.sm))
                                 }
-                                Text("Page ${row.originalIndex + 1}", style = G1Type.bodyMedium, color = colors.onCardPrimary, modifier = Modifier.weight(1f))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (mode == PdfToolMode.REORDER) "#${idx + 1}  Page ${row.originalIndex + 1}" else "Page ${row.originalIndex + 1}",
+                                        style = G1Type.bodyMedium,
+                                        color = fg
+                                    )
+                                    if (mode == PdfToolMode.REORDER && idx != row.originalIndex) {
+                                        Text(
+                                            text = "Moved from #${row.originalIndex + 1}",
+                                            style = G1Type.monoLabel,
+                                            color = AccentRed
+                                        )
+                                    }
+                                }
                                 if (mode == PdfToolMode.REORDER) {
-                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Up", modifier = Modifier.size(32.dp).clickable(enabled = idx > 0) {
+                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Up", tint = fg, modifier = Modifier.size(30.dp).clickable(enabled = idx > 0) {
                                         val t = pageRows[idx - 1]; pageRows[idx - 1] = pageRows[idx]; pageRows[idx] = t
-                                    }.padding(6.dp))
-                                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "Down", modifier = Modifier.size(32.dp).clickable(enabled = idx < pageRows.lastIndex) {
+                                    }.padding(5.dp))
+                                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "Down", tint = fg, modifier = Modifier.size(30.dp).clickable(enabled = idx < pageRows.lastIndex) {
                                         val t = pageRows[idx + 1]; pageRows[idx + 1] = pageRows[idx]; pageRows[idx] = t
-                                    }.padding(6.dp))
+                                    }.padding(5.dp))
                                 }
                             }
                         }

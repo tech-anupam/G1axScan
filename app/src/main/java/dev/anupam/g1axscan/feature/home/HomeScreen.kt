@@ -5,6 +5,11 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,28 +25,28 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CenterFocusStrong
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Compress
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PictureAsPdf
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -57,27 +62,39 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import dev.anupam.g1axscan.G1Container
 import dev.anupam.g1axscan.core.data.FileStore
+import dev.anupam.g1axscan.core.data.ItemType
 import dev.anupam.g1axscan.core.data.ScanPageEntity
 import dev.anupam.g1axscan.core.data.WorkspaceItemEntity
-import dev.anupam.g1axscan.core.designsystem.AccentRed
 import dev.anupam.g1axscan.core.designsystem.G1BentoCard
+import dev.anupam.g1axscan.core.designsystem.G1ConfirmDeleteDialog
 import dev.anupam.g1axscan.core.designsystem.G1DonateDialog
 import dev.anupam.g1axscan.core.designsystem.G1DottedDivider
 import dev.anupam.g1axscan.core.designsystem.G1EmptyState
+import dev.anupam.g1axscan.core.designsystem.G1FolderPickerDialog
 import dev.anupam.g1axscan.core.designsystem.G1InfoSheet
+import dev.anupam.g1axscan.core.designsystem.G1PillButton
+import dev.anupam.g1axscan.core.designsystem.G1Radius
+import dev.anupam.g1axscan.core.designsystem.G1RenameDialog
 import dev.anupam.g1axscan.core.designsystem.G1ScannerReticle
+import dev.anupam.g1axscan.core.designsystem.G1SelectionActionBar
 import dev.anupam.g1axscan.core.designsystem.G1Spacing
 import dev.anupam.g1axscan.core.designsystem.G1StatusDot
+import dev.anupam.g1axscan.core.designsystem.G1TagsDialog
 import dev.anupam.g1axscan.core.designsystem.G1Theme
 import dev.anupam.g1axscan.core.designsystem.G1Type
 import dev.anupam.g1axscan.core.engine.ImageEnhancer
 import dev.anupam.g1axscan.core.engine.ScanFilter
 import dev.anupam.g1axscan.feature.notes.WorkspaceItemRow
+import dev.anupam.g1axscan.feature.pdf.MoreToolsSheet
+import dev.anupam.g1axscan.feature.pdf.PdfToolMode
+import dev.anupam.g1axscan.feature.pdf.PdfToolsMenuSheet
 import dev.anupam.g1axscan.feature.scan.ScanCaptureMode
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -99,12 +116,15 @@ private data class StorageSnapshot(
 fun HomeScreen(
     container: G1Container,
     onOpenScanMode: (ScanCaptureMode) -> Unit,
+    onOpenPhotoScan: () -> Unit,
     onAddFromCamera: (String) -> Unit,
     onOpenFiles: () -> Unit,
-    onOpenPdfTools: () -> Unit,
+    onOpenPdfTool: (PdfToolMode) -> Unit,
     onOpenTargetKb: () -> Unit,
     onOpenSignatureStudio: () -> Unit,
     onOpenAi: () -> Unit,
+    onCreateDoc: () -> Unit,
+    onCreateSheet: () -> Unit,
     onOpenItem: (WorkspaceItemEntity) -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -112,12 +132,17 @@ fun HomeScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val items by container.repository.items.collectAsState(initial = emptyList())
+    val allFolders by container.repository.folders.collectAsState(initial = emptyList())
     var visibleLimit by remember { mutableStateOf(8) }
     val recent = remember(items, visibleLimit) { items.take(visibleLimit) }
     val draftCount = remember(items) { container.scanDraftStore.load()?.count ?: 0 }
+
     var showInfo by remember { mutableStateOf(false) }
     var showDonate by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    var showPdfMenu by remember { mutableStateOf(false) }
+    var showMoreTools by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
         val prefs = container.prefsStore.load()
         val nextCount = prefs.launchCount + 1
         val now = System.currentTimeMillis()
@@ -130,14 +155,56 @@ fun HomeScreen(
             )
         )
         if (due) {
-            kotlinx.coroutines.delay(1400L)
+            delay(1400L)
             showDonate = true
         }
     }
+
     var menuTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
+    var renameTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
+    var moveTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
+    var tagTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
+    var deleteTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
+    var showBulkMoveDialog by remember { mutableStateOf(false) }
     var addPageTarget by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
     var showAddChoiceFor by remember { mutableStateOf<WorkspaceItemEntity?>(null) }
     val selectedIds = remember { mutableStateListOf<String>() }
+
+    val galleryImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(20)
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val pages = mutableListOf<ScanPageEntity>()
+            val filter = runCatching { ScanFilter.valueOf(container.prefsStore.load().defaultFilter) }
+                .getOrDefault(ScanFilter.ENHANCE)
+            uris.forEachIndexed { idx, uri ->
+                val imp = container.fileStore.copyUriToImport(uri, "jpg") ?: return@forEachIndexed
+                val out = container.fileStore.newScanFile("enh", "jpg")
+                runCatching {
+                    ImageEnhancer.applyFilterToFile(imp.absolutePath, out, filter, ImageEnhancer.DEFAULT_STRENGTH, 0)
+                }.onSuccess { f ->
+                    pages.add(
+                        ScanPageEntity(
+                            id = UUID.randomUUID().toString(),
+                            itemId = "",
+                            orderIndex = idx,
+                            originalPath = imp.absolutePath,
+                            processedPath = f.absolutePath,
+                            filterName = filter.name,
+                            filterStrength = ImageEnhancer.DEFAULT_STRENGTH
+                        )
+                    )
+                }
+            }
+            if (pages.isNotEmpty()) {
+                val created = container.repository.createScanItem("Gallery scan", null, pages)
+                Toast.makeText(context, "Added ${pages.size} photo(s)", Toast.LENGTH_SHORT).show()
+                onOpenItem(created)
+            }
+        }
+    }
 
     val addPagesLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(20)
@@ -148,12 +215,12 @@ fun HomeScreen(
         scope.launch {
             val existing = container.repository.getPages(target.id).toMutableList()
             val filter = runCatching { ScanFilter.valueOf(container.prefsStore.load().defaultFilter) }
-                .getOrDefault(ScanFilter.ORIGINAL)
+                .getOrDefault(ScanFilter.ENHANCE)
             uris.forEach { uri ->
                 val imp = container.fileStore.copyUriToImport(uri, "jpg") ?: return@forEach
                 val out = container.fileStore.newScanFile("enh", "jpg")
                 runCatching {
-                    ImageEnhancer.applyFilterToFile(imp.absolutePath, out, filter, 78, 0)
+                    ImageEnhancer.applyFilterToFile(imp.absolutePath, out, filter, ImageEnhancer.DEFAULT_STRENGTH, 0)
                 }.onSuccess { f ->
                     existing.add(
                         ScanPageEntity(
@@ -163,7 +230,7 @@ fun HomeScreen(
                             originalPath = imp.absolutePath,
                             processedPath = f.absolutePath,
                             filterName = filter.name,
-                            filterStrength = 78
+                            filterStrength = ImageEnhancer.DEFAULT_STRENGTH
                         )
                     )
                 }
@@ -184,12 +251,24 @@ fun HomeScreen(
 
     val actions = remember {
         listOf(
-            HomeAction("Document", Icons.Rounded.CenterFocusStrong, highlighted = true) { onOpenScanMode(ScanCaptureMode.SINGLE) },
-            HomeAction("ID Card", Icons.Rounded.Badge) { onOpenScanMode(ScanCaptureMode.ID_CARD) },
-            HomeAction("QR Code", Icons.Rounded.QrCodeScanner) { onOpenScanMode(ScanCaptureMode.QR) },
-            HomeAction("Book", Icons.Rounded.AutoStories) { onOpenScanMode(ScanCaptureMode.BOOK) },
-            HomeAction("PDF Tools", Icons.Rounded.PictureAsPdf) { onOpenPdfTools() },
-            HomeAction("AI Notes", Icons.Rounded.AutoAwesome) { onOpenAi() }
+            HomeAction("Document", Icons.Rounded.CenterFocusStrong, highlighted = true) {
+                onOpenScanMode(ScanCaptureMode.SINGLE)
+            },
+            HomeAction("ID Card", Icons.Rounded.Badge) {
+                onOpenScanMode(ScanCaptureMode.ID_CARD)
+            },
+            HomeAction("QR Code", Icons.Rounded.QrCodeScanner) {
+                onOpenScanMode(ScanCaptureMode.QR)
+            },
+            HomeAction("Photo", Icons.Rounded.PhotoCamera) {
+                onOpenPhotoScan()
+            },
+            HomeAction("PDF Tools", Icons.Rounded.PictureAsPdf) {
+                showPdfMenu = true
+            },
+            HomeAction("From Gallery", Icons.Rounded.PhotoLibrary) {
+                galleryImportLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
         )
     }
 
@@ -201,15 +280,133 @@ fun HomeScreen(
         G1DonateDialog(onDismiss = { showDonate = false })
     }
 
+    if (showPdfMenu) {
+        PdfToolsMenuSheet(
+            onDismiss = { showPdfMenu = false },
+            onSelectTool = { mode -> onOpenPdfTool(mode) }
+        )
+    }
+
+    if (showMoreTools) {
+        MoreToolsSheet(
+            onDismiss = { showMoreTools = false },
+            onOpenBatchScan = { onOpenScanMode(ScanCaptureMode.BATCH) },
+            onOpenBookScan = { onOpenScanMode(ScanCaptureMode.BOOK) },
+            onOpenFromGallery = {
+                galleryImportLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onOpenSignature = onOpenSignatureStudio,
+            onOpenPdfTool = onOpenPdfTool,
+            onOpenAi = onOpenAi,
+            onCreateDoc = onCreateDoc,
+            onCreateSheet = onCreateSheet
+        )
+    }
+
+    renameTarget?.let { target ->
+        G1RenameDialog(
+            title = "Rename ${target.itemType.label.lowercase()}",
+            initialValue = target.title,
+            placeholder = "Enter title",
+            onDismiss = { renameTarget = null },
+            onSave = { name ->
+                scope.launch { container.repository.saveItem(target.copy(title = name)) }
+                renameTarget = null
+            }
+        )
+    }
+
+    moveTarget?.let { target ->
+        G1FolderPickerDialog(
+            title = "Move to folder",
+            folders = allFolders,
+            currentFolderId = target.folderId,
+            onDismiss = { moveTarget = null },
+            onSelect = { destId ->
+                scope.launch { container.repository.saveItem(target.copy(folderId = destId)) }
+                moveTarget = null
+            },
+            onCreateFolder = { name ->
+                scope.launch { container.repository.createFolder(name, null) }
+            }
+        )
+    }
+
+    if (showBulkMoveDialog) {
+        G1FolderPickerDialog(
+            title = "Move ${selectedIds.size} item(s)",
+            folders = allFolders,
+            currentFolderId = null,
+            onDismiss = { showBulkMoveDialog = false },
+            onSelect = { destId ->
+                val targets = items.filter { it.id in selectedIds }
+                selectedIds.clear()
+                showBulkMoveDialog = false
+                scope.launch {
+                    targets.forEach { container.repository.saveItem(it.copy(folderId = destId)) }
+                }
+            },
+            onCreateFolder = { name ->
+                scope.launch { container.repository.createFolder(name, null) }
+            }
+        )
+    }
+
+    tagTarget?.let { target ->
+        G1TagsDialog(
+            initialCsv = target.tagsCsv,
+            onDismiss = { tagTarget = null },
+            onSave = { csv ->
+                scope.launch { container.repository.saveItem(target.copy(tagsCsv = csv)) }
+                tagTarget = null
+            }
+        )
+    }
+
+    deleteTarget?.let { target ->
+        G1ConfirmDeleteDialog(
+            title = "Delete item?",
+            message = "Delete \"${target.title}\" permanently from this device?",
+            onDismiss = { deleteTarget = null },
+            onConfirm = {
+                scope.launch { container.repository.deleteItem(target) }
+                deleteTarget = null
+            }
+        )
+    }
+
+    if (showBulkDeleteConfirm) {
+        G1ConfirmDeleteDialog(
+            title = "Delete ${selectedIds.size} item(s)?",
+            message = "Selected files will be removed permanently from this device.",
+            confirmLabel = "Delete (${selectedIds.size})",
+            onDismiss = { showBulkDeleteConfirm = false },
+            onConfirm = {
+                val targets = items.filter { it.id in selectedIds }
+                selectedIds.clear()
+                showBulkDeleteConfirm = false
+                scope.launch {
+                    targets.forEach { container.repository.deleteItem(it) }
+                }
+            }
+        )
+    }
+
     showAddChoiceFor?.let { target ->
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showAddChoiceFor = null }) {
+        Dialog(onDismissRequest = { showAddChoiceFor = null }) {
             G1BentoCard(contentPadding = PaddingValues(20.dp)) {
                 Text("Add pages", style = G1Type.displayCard, color = colors.onCardPrimary)
                 Spacer(modifier = Modifier.height(G1Spacing.xs))
-                Text(target.title, style = G1Type.monoLabel, color = colors.onCardPrimaryMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    target.title,
+                    style = G1Type.monoLabel,
+                    color = colors.onCardPrimaryMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Spacer(modifier = Modifier.height(G1Spacing.md))
                 Row(horizontalArrangement = Arrangement.spacedBy(G1Spacing.sm)) {
-                    dev.anupam.g1axscan.core.designsystem.G1PillButton(
+                    G1PillButton(
                         text = "Camera",
                         icon = Icons.Rounded.CenterFocusStrong,
                         onClick = {
@@ -218,9 +415,9 @@ fun HomeScreen(
                         },
                         modifier = Modifier.weight(1f)
                     )
-                    dev.anupam.g1axscan.core.designsystem.G1PillButton(
+                    G1PillButton(
                         text = "Gallery",
-                        icon = Icons.AutoMirrored.Rounded.InsertDriveFile,
+                        icon = Icons.Rounded.PhotoLibrary,
                         inverted = false,
                         onClick = {
                             showAddChoiceFor = null
@@ -332,22 +529,24 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         listOf(
-                            ScanCaptureMode.SINGLE to Icons.Rounded.CenterFocusStrong,
-                            ScanCaptureMode.ID_CARD to Icons.Rounded.Badge,
-                            ScanCaptureMode.QR to Icons.Rounded.QrCodeScanner,
-                            ScanCaptureMode.BOOK to Icons.Rounded.AutoStories
-                        ).forEach { (m, ic) ->
+                            Triple(Icons.Rounded.CenterFocusStrong, "Scan") { onOpenScanMode(ScanCaptureMode.SINGLE) },
+                            Triple(Icons.Rounded.Badge, "ID Card") { onOpenScanMode(ScanCaptureMode.ID_CARD) },
+                            Triple(Icons.Rounded.QrCodeScanner, "QR Code") { onOpenScanMode(ScanCaptureMode.QR) },
+                            Triple(Icons.Rounded.PhotoLibrary, "Gallery") {
+                                galleryImportLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }
+                        ).forEach { (ic, desc, click) ->
                             Box(
                                 modifier = Modifier
                                     .size(30.dp)
                                     .clip(CircleShape)
                                     .background(colors.onCardInverted.copy(alpha = 0.08f))
-                                    .clickable { onOpenScanMode(m) },
+                                    .clickable(onClick = click),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = ic,
-                                    contentDescription = m.label,
+                                    contentDescription = desc,
                                     tint = colors.onCardInverted,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -407,7 +606,7 @@ fun HomeScreen(
                             if (draftCount > 0) G1StatusDot(size = 8.dp)
                         }
                         Text(
-                            text = if (draftCount > 0) "Tap to resume" else "${items.count { it.itemType.name == "PDF" }} PDF  |  ${items.count { it.itemType.name == "SCAN" }} Scans",
+                            text = if (draftCount > 0) "Tap to resume" else "${items.count { it.itemType == ItemType.PDF }} PDF  |  ${items.count { it.itemType == ItemType.SCAN }} Scans",
                             style = G1Type.caption,
                             color = colors.onCardPrimaryMuted,
                             maxLines = 1
@@ -423,11 +622,39 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(G1Spacing.cardPaddingLarge)
             ) {
-                Text(
-                    text = "Scan studio",
-                    style = G1Type.displayCard,
-                    color = colors.onCardPrimary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Tools",
+                        style = G1Type.displayCard,
+                        color = colors.onCardPrimary
+                    )
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(G1Radius.pill))
+                            .clickable(role = Role.Button) { showMoreTools = true },
+                        shape = RoundedCornerShape(G1Radius.pill),
+                        color = colors.cardSubtle,
+                        contentColor = colors.onCardPrimary,
+                        border = BorderStroke(1.dp, colors.hairlineOnPrimary)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Apps,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text("More", style = G1Type.label)
+                        }
+                    }
+                }
                 Spacer(modifier = Modifier.height(G1Spacing.md))
                 G1DottedDivider()
                 Spacer(modifier = Modifier.height(G1Spacing.md))
@@ -451,15 +678,15 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(G1Spacing.gridGap)
             ) {
-                dev.anupam.g1axscan.core.designsystem.G1PillButton(
-                    text = "Sign Studio",
+                G1PillButton(
+                    text = "Signature",
                     icon = Icons.Rounded.Draw,
                     inverted = false,
                     onClick = onOpenSignatureStudio,
                     modifier = Modifier.weight(1f)
                 )
-                dev.anupam.g1axscan.core.designsystem.G1PillButton(
-                    text = "Target KB",
+                G1PillButton(
+                    text = "Reduce Size",
                     icon = Icons.Rounded.Compress,
                     inverted = false,
                     onClick = onOpenTargetKb,
@@ -468,95 +695,44 @@ fun HomeScreen(
             }
         }
 
-        if (selectedIds.isNotEmpty()) {
-            item {
-                G1BentoCard(
-                    inverted = true,
-                    contentPadding = PaddingValues(horizontal = G1Spacing.md, vertical = 10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = "Clear selection",
-                                tint = colors.onCardInverted,
-                                modifier = Modifier.size(22.dp).clickable { selectedIds.clear() }
-                            )
-                            Text("${selectedIds.size} selected", style = G1Type.title, color = colors.onCardInverted)
+        item {
+            AnimatedVisibility(
+                visible = selectedIds.isNotEmpty(),
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                G1SelectionActionBar(
+                    selectedCount = selectedIds.size,
+                    allSelected = selectedIds.size == items.size && items.isNotEmpty(),
+                    onClear = { selectedIds.clear() },
+                    onToggleSelectAll = {
+                        if (selectedIds.size == items.size) {
+                            selectedIds.clear()
+                        } else {
+                            selectedIds.clear()
+                            selectedIds.addAll(items.map { it.id })
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = if (selectedIds.size == items.size) "None" else "All",
-                                style = G1Type.monoLabel,
-                                color = colors.onCardInverted,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable {
-                                        if (selectedIds.size == items.size) {
-                                            selectedIds.clear()
-                                        } else {
-                                            selectedIds.clear()
-                                            selectedIds.addAll(items.map { it.id })
-                                        }
-                                    }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp)
-                            )
-                            Icon(
-                                Icons.Rounded.PushPin,
-                                contentDescription = "Pin selected",
-                                tint = colors.onCardInverted,
-                                modifier = Modifier.size(24.dp).clickable {
-                                    val targets = items.filter { it.id in selectedIds }
-                                    selectedIds.clear()
-                                    scope.launch {
-                                        targets.forEach { container.repository.saveItem(it.copy(pinned = !it.pinned)) }
-                                    }
-                                }
-                            )
-                            Icon(
-                                Icons.Rounded.Delete,
-                                contentDescription = "Delete selected",
-                                tint = AccentRed,
-                                modifier = Modifier.size(24.dp).clickable {
-                                    val targets = items.filter { it.id in selectedIds }
-                                    selectedIds.clear()
-                                    scope.launch {
-                                        targets.forEach { container.repository.deleteItem(it) }
-                                    }
-                                }
-                            )
+                    },
+                    onPin = {
+                        val targets = items.filter { it.id in selectedIds }
+                        selectedIds.clear()
+                        scope.launch {
+                            targets.forEach { container.repository.saveItem(it.copy(pinned = !it.pinned)) }
                         }
-                    }
-                }
+                    },
+                    onMove = { showBulkMoveDialog = true },
+                    onDelete = { showBulkDeleteConfirm = true }
+                )
             }
         }
 
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = G1Spacing.xs),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Recent",
-                    style = G1Type.displayPage,
-                    color = colors.textPrimary
-                )
-                if (recent.isNotEmpty() && selectedIds.isEmpty()) {
-                    Text(
-                        text = "Hold to select",
-                        style = G1Type.monoLabel,
-                        color = colors.textMuted
-                    )
-                }
-            }
+            Text(
+                text = "Recent",
+                style = G1Type.displayPage,
+                color = colors.textPrimary,
+                modifier = Modifier.padding(top = G1Spacing.xs)
+            )
         }
 
         if (recent.isEmpty()) {
@@ -564,7 +740,7 @@ fun HomeScreen(
                 G1EmptyState(
                     icon = Icons.AutoMirrored.Rounded.InsertDriveFile,
                     title = "No scans yet",
-                    message = "Captured documents, ID cards, and books appear here with zero watermark.",
+                    message = "Captured documents, ID cards, and photos appear here with zero watermark.",
                     actionLabel = "Open scanner",
                     onAction = { onOpenScanMode(ScanCaptureMode.SINGLE) }
                 )
@@ -585,9 +761,7 @@ fun HomeScreen(
                         if (isSelected) selectedIds.remove(item.id) else selectedIds.add(item.id)
                     },
                     selected = isSelected,
-                    onQuickAddPages = {
-                        showAddChoiceFor = item
-                    },
+                    onQuickAddPages = { showAddChoiceFor = item },
                     expanded = menuTarget?.id == item.id,
                     onOpenMenu = { menuTarget = item },
                     onDismissMenu = { menuTarget = null },
@@ -595,17 +769,34 @@ fun HomeScreen(
                         menuTarget = null
                         scope.launch { container.repository.saveItem(item.copy(pinned = !item.pinned)) }
                     },
-                    onMove = { menuTarget = null },
-                    onTags = { menuTarget = null },
+                    onRename = {
+                        menuTarget = null
+                        renameTarget = item
+                    },
+                    onShare = if (item.filePath.isNotBlank() && File(item.filePath).exists()) {
+                        {
+                            menuTarget = null
+                            val mime = if (item.itemType == ItemType.PDF) "application/pdf" else "image/jpeg"
+                            container.fileStore.shareFile(File(item.filePath), mime)
+                        }
+                    } else null,
+                    onMove = {
+                        menuTarget = null
+                        moveTarget = item
+                    },
+                    onTags = {
+                        menuTarget = null
+                        tagTarget = item
+                    },
                     onDelete = {
                         menuTarget = null
-                        scope.launch { container.repository.deleteItem(item) }
+                        deleteTarget = item
                     }
                 )
             }
             if (items.size > recent.size) {
                 item {
-                    dev.anupam.g1axscan.core.designsystem.G1PillButton(
+                    G1PillButton(
                         text = "Load more (${items.size - recent.size} left)",
                         inverted = false,
                         onClick = { visibleLimit += 10 },
